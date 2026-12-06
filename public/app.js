@@ -31,8 +31,9 @@ function getDeleteKeys() {
 function saveDeleteKeys(keys) {
   try {
     localStorage.setItem(DELETE_KEYS_STORAGE, JSON.stringify(keys));
+    return true;
   } catch {
-    message.textContent = "削除キーを保存できませんでした。このブラウザの保存領域を確認してください。";
+    return false;
   }
 }
 
@@ -229,10 +230,12 @@ form.addEventListener("submit", async event => {
     if (!response.ok) throw new Error(result.error || "投稿に失敗しました。");
     const keys = getDeleteKeys();
     keys[result.id] = result.deleteToken;
-    saveDeleteKeys(keys);
+    const deleteKeySaved = saveDeleteKeys(keys);
     form.reset();
     fileName.textContent = "画像または動画を選択してください";
-    message.textContent = "投稿しました。ギャラリーに追加しました。";
+    message.textContent = deleteKeySaved
+      ? "投稿しました。ギャラリーに追加しました。"
+      : "投稿しましたが、削除キーを保存できませんでした。このブラウザからは削除できません。";
     await loadMemes(true);
     document.querySelector("#gallery").scrollIntoView({ behavior: "smooth" });
   } catch (error) {
