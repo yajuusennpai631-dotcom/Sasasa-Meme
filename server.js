@@ -72,7 +72,7 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      imgSrc: ["'self'", "data:"],
+      imgSrc: ["'self'", "data:", "https://raw.githubusercontent.com"],
       mediaSrc: ["'self'"],
       scriptSrc: ["'self'"],
       styleSrc: ["'self'"],
