@@ -89,3 +89,10 @@ body{background:#f7f7f7}
 @media(max-width:760px){.uploaded-files{grid-column:1;padding:16px}}
 
 .share-button{padding:7px 10px;border:1px solid #c9c9c9;border-radius:6px;background:#111;color:#fff;font:inherit;font-size:10px;font-weight:700;cursor:pointer}.share-button:hover{background:#444}
+
+
+body.view-gallery .upload-section{display:none}
+body.view-upload .hero,body.view-upload .gallery-section{display:none}
+body.view-upload .upload-section{min-height:calc(100vh - 150px);padding-top:64px;border-top:0}
+body.view-upload .uploaded-files{grid-column:2}
+@media(max-width:760px){body.view-upload .uploaded-files{grid-column:1}}
