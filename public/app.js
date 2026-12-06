@@ -18,6 +18,7 @@ const uploadedList = document.querySelector("#uploaded-list");
 const uploadedCount = document.querySelector("#uploaded-count");
 const uploadedEmpty = document.querySelector("#uploaded-empty");
 const DELETE_KEYS_STORAGE = "sasa-meme-delete-keys-v1";
+let currentPosterId = "";
 
 function getDeleteKeys() {
   try {
@@ -105,7 +106,10 @@ function createCard(item) {
   title.textContent = item.title;
   const description = document.createElement("p");
   description.textContent = item.description || formatSize(item.size);
-  info.append(title, description);
+  const author = document.createElement("p");
+  author.className = "poster-id";
+  author.textContent = item.posterId ? `投稿者ID：${item.posterId}` : "投稿者ID：旧投稿";
+  info.append(title, description, author);
   card.append(wrap, info);
   const open = () => showMeme(item);
   card.addEventListener("click", open);
@@ -134,6 +138,7 @@ function showMeme(item) {
   viewerMedia.append(media);
   document.querySelector("#viewer-title").textContent = item.title;
   document.querySelector("#viewer-description").textContent = item.description || "";
+  document.querySelector("#viewer-poster").textContent = item.posterId ? `投稿者ID：${item.posterId}` : "投稿者ID：旧投稿";
   document.querySelector("#delete-button").hidden = !getDeleteKeys()[item.id];
   if (!viewer.open) viewer.showModal();
 }
@@ -191,6 +196,19 @@ async function deleteMeme(item) {
     message.textContent = "投稿を削除しました。";
   } catch (error) {
     window.alert(error.message || "削除に失敗しました。");
+  }
+}
+
+async function loadPosterIdentity() {
+  try {
+    const response = await fetch("/api/identity", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok || !result.posterId) throw new Error("投稿者IDを取得できませんでした。");
+    currentPosterId = result.posterId;
+    document.querySelector("#current-poster-id").textContent = currentPosterId;
+  } catch (error) {
+    document.querySelector("#current-poster-id").textContent = error.message;
+    submit.disabled = true;
   }
 }
 
@@ -317,5 +335,6 @@ document.querySelector("#report-button").addEventListener("click", async () => {
   }
 });
 
+loadPosterIdentity();
 loadMemes();
 loadSharedMeme();
