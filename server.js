@@ -204,12 +204,12 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
 });
 
 app.delete("/api/memes/:id", async (req, res) => {
-  const deleteToken = String(req.body.deleteToken || "");
+  const deleteToken = String(req.body?.deleteToken || "");
   if (!/^[a-f0-9]{64}$/.test(deleteToken)) {
     return res.status(403).json({ error: "この投稿を削除する権限がありません。" });
   }
 
-  const meme = db.prepare("SELECT filename, delete_token_hash FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
+  const meme = db.prepare("SELECT filename, delete_token_hash FROM memes WHERE id = ?").get(req.params.id);
   if (!meme || !meme.delete_token_hash) {
     return res.status(404).json({ error: "投稿が見つからないか、削除できません。" });
   }
