@@ -96,3 +96,6 @@ body.view-upload .hero,body.view-upload .gallery-section{display:none}
 body.view-upload .upload-section{min-height:calc(100vh - 150px);padding-top:64px;border-top:0}
 body.view-upload .uploaded-files{grid-column:2}
 @media(max-width:760px){body.view-upload .uploaded-files{grid-column:1}}
+
+
+.poster-id{margin-top:6px!important;color:#777!important;font-size:10px!important;letter-spacing:.04em}.current-poster{display:grid;gap:7px;margin-top:22px;padding:14px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:11px}.current-poster strong{font-size:14px;letter-spacing:.08em;overflow-wrap:anywhere}.card-info .poster-id{margin:7px 0 0!important}
