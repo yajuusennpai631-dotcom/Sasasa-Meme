@@ -63,7 +63,8 @@
       <div class="upload-intro">
         <p class="eyebrow">CONTRIBUTE</p>
         <h2>ミームを<br>投稿する。</h2>
-        <p>アカウント登録もログインも不要。画像・動画を選んで投稿できます。</p>
+        <p>アカウント登録もログインも不要。自動発行された投稿者IDで投稿を識別します。</p>
+        <div class="current-poster">あなたの投稿者ID <strong id="current-poster-id">取得中…</strong></div>
         <ul><li>画像は10MBまで</li><li>動画は50MBまで</li><li>JPEG / PNG / WebP / MP4 / WebM / MOV</li></ul>
       </div>
       <form id="upload-form" class="upload-form">
@@ -99,7 +100,7 @@
   <dialog id="viewer" class="viewer">
     <button class="viewer-close" id="viewer-close" aria-label="閉じる">×</button>
     <div id="viewer-media"></div>
-    <div class="viewer-info"><h3 id="viewer-title"></h3><p id="viewer-description"></p><div class="viewer-actions"><button class="report-button" id="report-button">この投稿を通報</button><button class="share-button" id="share-button">共有する</button><button class="delete-button" id="delete-button" hidden>自分の投稿を削除</button></div></div>
+    <div class="viewer-info"><h3 id="viewer-title"></h3><p id="viewer-description"></p><p id="viewer-poster" class="poster-id"></p><div class="viewer-actions"><button class="report-button" id="report-button">この投稿を通報</button><button class="share-button" id="share-button">共有する</button><button class="delete-button" id="delete-button" hidden>自分の投稿を削除</button></div></div>
   </dialog>
 </body>
 </html>
