@@ -34,8 +34,8 @@
 
 :root{color-scheme:light;--bg:#f7f7f7;--paper:#fff;--ink:#111;--muted:#666;--line:#dedede;--accent:#aaa;--accent-dark:#222}
 body{background:#f7f7f7}
-#dot-background{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.8}
-.site-header{position:relative;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-color:#ddd}
+#dot-background{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.8}
+.site-header,main,footer{position:relative;z-index:1}.site-header{position:relative;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-color:#ddd}
 .hero{border-color:#ddd}
 .eyebrow,.hero h1 span,.header-link span,.status-dot,.form-message,.upload-icon,.dropzone small{color:#222}
 .status-dot{background:#222;box-shadow:0 0 0 4px #22222212}
