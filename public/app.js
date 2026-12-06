@@ -306,6 +306,12 @@ function setCollection() {
   const craft = currentCollection === "craft";
   document.querySelector("#collection-switch").value = currentCollection;
   const name = craft ? "ものづくり班ミーム集" : "佐々ミーム集";
+  const logo = craft ? "https://raw.githubusercontent.com/yajuusennpai631-dotcom/Sasasa-Meme/main/images%20(8).jpeg" : "/682.png";
+  document.querySelector("#brand-logo").src = logo;
+  document.querySelector("#loading-logo").src = logo;
+  document.querySelector("#site-favicon").href = logo;
+  document.querySelector("#loading-title").textContent = name;
+  document.querySelectorAll(".floating-logo").forEach(image => { image.src = logo; });
   document.querySelector(".brand strong").textContent = name;
   document.querySelector(".brand small").textContent = craft ? "MONOZUKURI MEME COLLECTION" : "SASA MEME COLLECTION";
   document.querySelector("#hero-title").innerHTML = craft ? "ものづくり班の<br><span>ミームを集めよう。</span>" : "佐々木先輩の<br><span>ミームを集めよう。</span>";
