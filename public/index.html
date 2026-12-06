@@ -33,21 +33,21 @@
       <img class="brand-logo" src="/682.png" alt="" width="40" height="40">
       <span><strong>佐々ミーム集</strong><small>SASA MEME COLLECTION</small></span>
     </a>
-    <a class="header-link" href="#upload">投稿する <span aria-hidden="true">↗</span></a>
+    <div class="header-actions"><label class="collection-control" for="collection-switch">コレクション<select id="collection-switch"><option value="sasa">佐々ミーム集</option><option value="craft">ものづくり班ミーム集</option></select></label><a class="header-link" href="#upload">投稿する <span aria-hidden="true">↗</span></a></div>
   </header>
 
   <main>
     <section class="hero">
       <p class="eyebrow">THE SASA MEME ARCHIVE</p>
-      <h1>佐々木先輩の<br><span>ミームを集めよう。</span></h1>
-      <p class="hero-copy">画像も動画も、登録なしで投稿できるミームギャラリー。</p>
+      <h1 id="hero-title">佐々木先輩の<br><span>ミームを集めよう。</span></h1>
+      <p class="hero-copy" id="hero-copy">画像も動画も、登録なしで投稿できるミームギャラリー。</p>
       <a class="primary-button" href="#upload">ミームを投稿する <span aria-hidden="true">↓</span></a>
       <div class="hero-note"><span class="status-dot"></span> アカウント登録不要・閲覧無料</div>
     </section>
 
     <section class="gallery-section" id="gallery">
       <div class="section-heading">
-        <div><p class="eyebrow">COLLECTION</p><h2>ミーム一覧</h2></div>
+        <div><p class="eyebrow">COLLECTION</p><h2 id="gallery-title">ミーム一覧</h2></div>
         <span class="count" id="count">読み込み中</span>
       </div>
       <div class="toolbar">
@@ -62,7 +62,7 @@
     <section class="upload-section" id="upload">
       <div class="upload-intro">
         <p class="eyebrow">CONTRIBUTE</p>
-        <h2>ミームを<br>投稿する。</h2>
+        <h2 id="upload-title">ミームを<br>投稿する。</h2>
         <p>アカウント登録もログインも不要。自動発行された投稿者IDで投稿を識別します。</p>
         <div class="current-poster">あなたの投稿者ID <strong id="current-poster-id">取得中…</strong></div>
         <ul><li>画像は10MBまで</li><li>動画は50MBまで</li><li>JPEG / PNG / WebP / MP4 / WebM / MOV</li></ul>
@@ -95,7 +95,7 @@
     </section>
   </main>
 
-  <footer><strong>佐々ミーム集</strong><span>投稿内容は公開されます。個人情報・権利侵害・嫌がらせ目的の投稿は禁止です。</span></footer>
+  <footer><strong id="footer-brand">佐々ミーム集</strong><span>投稿内容は公開されます。個人情報・権利侵害・嫌がらせ目的の投稿は禁止です。</span></footer>
 
   <dialog id="viewer" class="viewer">
     <button class="viewer-close" id="viewer-close" aria-label="閉じる">×</button>
