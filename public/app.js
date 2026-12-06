@@ -269,7 +269,7 @@ form.addEventListener("submit", async event => {
       ? "投稿しました。ギャラリーに追加しました。"
       : "投稿しましたが、削除キーを保存できませんでした。このブラウザからは削除できません。";
     await loadMemes(true);
-    document.querySelector("#gallery").scrollIntoView({ behavior: "smooth" });
+    window.location.hash = "gallery";
   } catch (error) {
     message.textContent = error.message;
   } finally {
@@ -277,6 +277,16 @@ form.addEventListener("submit", async event => {
     submit.innerHTML = '投稿する <span aria-hidden="true">↗</span>';
   }
 });
+
+function setView() {
+  const view = window.location.hash === "#upload" ? "upload" : "gallery";
+  document.body.classList.toggle("view-upload", view === "upload");
+  document.body.classList.toggle("view-gallery", view === "gallery");
+  document.title = view === "upload" ? "ミームを投稿する | 佐々ミーム集" : "ミーム一覧 | 佐々ミーム集";
+}
+
+window.addEventListener("hashchange", setView);
+setView();
 
 loadMore.addEventListener("click", () => loadMemes());
 document.querySelector("#viewer-close").addEventListener("click", () => viewer.close());
