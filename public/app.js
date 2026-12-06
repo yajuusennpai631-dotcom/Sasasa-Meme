@@ -17,6 +17,25 @@ let currentMeme = null;
 const uploadedList = document.querySelector("#uploaded-list");
 const uploadedCount = document.querySelector("#uploaded-count");
 const uploadedEmpty = document.querySelector("#uploaded-empty");
+const DELETE_KEYS_STORAGE = "sasa-meme-delete-keys-v1";
+
+function getDeleteKeys() {
+  try {
+    const value = JSON.parse(localStorage.getItem(DELETE_KEYS_STORAGE) || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDeleteKeys(keys) {
+  try {
+    localStorage.setItem(DELETE_KEYS_STORAGE, JSON.stringify(keys));
+  } catch {
+    message.textContent = "削除キーを保存できませんでした。このブラウザの保存領域を確認してください。";
+  }
+}
+
 function formatSize(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 }
@@ -37,10 +56,23 @@ function renderUploadedFiles(files) {
     const time = new Date(file.created_at.replace(" ", "T") + "Z").toLocaleString("ja-JP", { hour12: false });
     meta.textContent = `${type} · ${formatSize(file.size)} · ${time}`;
     details.append(name, meta);
-    const status = document.createElement("span");
-    status.className = "uploaded-status";
-    status.textContent = "投稿完了";
-    item.append(details, status);
+    const actions = document.createElement("div");
+    actions.className = "uploaded-actions";
+    const deleteToken = getDeleteKeys()[file.id];
+    if (deleteToken) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "delete-button";
+      remove.textContent = "削除";
+      remove.addEventListener("click", () => deleteMeme(file));
+      actions.append(remove);
+    } else {
+      const status = document.createElement("span");
+      status.className = "uploaded-status";
+      status.textContent = "投稿完了";
+      actions.append(status);
+    }
+    item.append(details, actions);
     uploadedList.append(item);
   });
 }
@@ -101,7 +133,32 @@ function showMeme(item) {
   viewerMedia.append(media);
   document.querySelector("#viewer-title").textContent = item.title;
   document.querySelector("#viewer-description").textContent = item.description || "";
+  document.querySelector("#delete-button").hidden = !getDeleteKeys()[item.id];
   viewer.showModal();
+}
+
+async function deleteMeme(item) {
+  const deleteToken = getDeleteKeys()[item.id];
+  if (!deleteToken || !window.confirm("この投稿を削除しますか？この操作は取り消せません。")) return;
+
+  try {
+    const response = await fetch(`/api/memes/${encodeURIComponent(item.id)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteToken })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "削除に失敗しました。");
+
+    const keys = getDeleteKeys();
+    delete keys[item.id];
+    saveDeleteKeys(keys);
+    if (viewer.open) viewer.close();
+    await loadMemes(true);
+    message.textContent = "投稿を削除しました。";
+  } catch (error) {
+    window.alert(error.message || "削除に失敗しました。");
+  }
 }
 
 async function loadMemes(reset = false) {
@@ -170,6 +227,9 @@ form.addEventListener("submit", async event => {
     const response = await fetch("/api/memes", { method: "POST", body });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "投稿に失敗しました。");
+    const keys = getDeleteKeys();
+    keys[result.id] = result.deleteToken;
+    saveDeleteKeys(keys);
     form.reset();
     fileName.textContent = "画像または動画を選択してください";
     message.textContent = "投稿しました。ギャラリーに追加しました。";
@@ -185,6 +245,9 @@ form.addEventListener("submit", async event => {
 
 loadMore.addEventListener("click", () => loadMemes());
 document.querySelector("#viewer-close").addEventListener("click", () => viewer.close());
+document.querySelector("#delete-button").addEventListener("click", () => {
+  if (currentMeme) deleteMeme(currentMeme);
+});
 viewer.addEventListener("click", event => {
   if (event.target === viewer) viewer.close();
 });
