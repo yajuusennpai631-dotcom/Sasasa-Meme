@@ -9,6 +9,8 @@ const message = document.querySelector("#form-message");
 const submit = document.querySelector("#submit");
 const viewer = document.querySelector("#viewer");
 const viewerMedia = document.querySelector("#viewer-media");
+const loadingScreen = document.querySelector("#loading-screen");
+let initialLoad = true;
 let page = 1;
 let total = 0;
 let currentMeme = null;
@@ -96,6 +98,10 @@ async function loadMemes(reset = false) {
     count.textContent = error.message;
   } finally {
     loadMore.disabled = false;
+    if (initialLoad) {
+      initialLoad = false;
+      loadingScreen.classList.add("is-hidden");
+    }
   }
 }
 
