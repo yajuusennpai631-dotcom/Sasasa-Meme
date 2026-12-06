@@ -17,25 +17,25 @@ let currentMeme = null;
 const uploadedList = document.querySelector("#uploaded-list");
 const uploadedCount = document.querySelector("#uploaded-count");
 const uploadedEmpty = document.querySelector("#uploaded-empty");
-const uploadedFiles = [];
-
 function formatSize(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 }
 
-function renderUploadedFiles() {
+function renderUploadedFiles(files) {
   uploadedList.replaceChildren();
-  uploadedCount.textContent = `${uploadedFiles.length}件`;
-  uploadedEmpty.hidden = uploadedFiles.length > 0;
-  uploadedFiles.forEach(file => {
+  uploadedCount.textContent = `${files.length}件`;
+  uploadedEmpty.hidden = files.length > 0;
+  files.forEach(file => {
     const item = document.createElement("li");
     item.className = "uploaded-item";
     const details = document.createElement("div");
     details.className = "uploaded-details";
     const name = document.createElement("strong");
-    name.textContent = file.name;
+    name.textContent = file.title;
     const meta = document.createElement("span");
-    meta.textContent = `${file.type} · ${formatSize(file.size)} · ${file.time}`;
+    const type = file.media_type === "video" ? "動画" : "画像";
+    const time = new Date(file.created_at.replace(" ", "T") + "Z").toLocaleString("ja-JP", { hour12: false });
+    meta.textContent = `${type} · `${formatSize(file.size)} · `${time}`;
     details.append(name, meta);
     const status = document.createElement("span");
     status.className = "uploaded-status";
@@ -116,6 +116,7 @@ async function loadMemes(reset = false) {
     const data = await response.json();
     total = data.total;
     count.textContent = `${total} 件`;
+    renderUploadedFiles(data.items);
     data.items.forEach(item => grid.append(createCard(item)));
     empty.hidden = total !== 0;
     loadMore.hidden = !data.hasMore;
@@ -169,13 +170,6 @@ form.addEventListener("submit", async event => {
     const response = await fetch("/api/memes", { method: "POST", body });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "投稿に失敗しました。");
-    uploadedFiles.unshift({
-      name: file.name,
-      size: file.size,
-      type: result.media_type === "video" || isVideo ? "動画" : "画像",
-      time: new Date().toLocaleString("ja-JP", { hour12: false })
-    });
-    renderUploadedFiles();
     form.reset();
     fileName.textContent = "画像または動画を選択してください";
     message.textContent = "投稿しました。ギャラリーに追加しました。";
