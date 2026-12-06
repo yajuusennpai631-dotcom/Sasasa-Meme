@@ -38,6 +38,11 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     hidden INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS poster_identities (
+    token_hash TEXT PRIMARY KEY,
+    poster_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
   CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     meme_id TEXT NOT NULL,
@@ -50,6 +55,9 @@ db.exec(`
 `);
 
 const memeColumns = db.prepare("PRAGMA table_info(memes)").all();
+if (!memeColumns.some(column => column.name === "poster_id")) {
+  db.exec("ALTER TABLE memes ADD COLUMN poster_id TEXT");
+}
 if (!memeColumns.some(column => column.name === "delete_token_hash")) {
   db.exec("ALTER TABLE memes ADD COLUMN delete_token_hash TEXT");
 }
@@ -89,6 +97,25 @@ function getIpHash(req) {
   return createHash("sha256").update(IP_HASH_SECRET).update(ip).digest("hex");
 }
 
+function getPosterIdentity(req, res) {
+  const cookies = (req.headers.cookie || "").split(";").map(value => value.trim());
+  const stored = cookies.find(value => value.startsWith("sasa_poster="))?.slice("sasa_poster=".length) || "";
+  const token = /^[a-f0-9]{64}$/.test(stored) ? stored : randomBytes(32).toString("hex");
+  if (token !== stored) {
+    const secure = req.secure ? "; Secure" : "";
+    res.append("Set-Cookie", `sasa_poster=${token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+  }
+
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  let identity = db.prepare("SELECT poster_id FROM poster_identities WHERE token_hash = ?").get(tokenHash);
+  if (!identity) {
+    const posterId = `MK-${randomBytes(8).toString("hex").toUpperCase()}`;
+    db.prepare("INSERT INTO poster_identities (token_hash, poster_id) VALUES (?, ?)").run(tokenHash, posterId);
+    identity = { poster_id: posterId };
+  }
+  return identity.poster_id;
+}
+
 function sameToken(a, b) {
   if (!a || !b) return false;
   const left = Buffer.from(a);
@@ -116,29 +143,34 @@ const upload = multer({
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id)
 `);
+
+app.get("/api/identity", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ posterId: getPosterIdentity(req, res) });
+});
 
 app.get("/api/memes", (req, res) => {
   const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
   const limit = 24;
   const rows = db.prepare(`
-    SELECT id, title, description, filename, media_type, mime_type, size, created_at
+    SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id
     FROM memes WHERE hidden = 0
     ORDER BY created_at DESC LIMIT ? OFFSET ?
   `).all(limit, (page - 1) * limit);
   const total = db.prepare("SELECT COUNT(*) AS count FROM memes WHERE hidden = 0").get().count;
-  res.json({ items: rows.map(row => ({ ...row, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
+  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
 
 app.get("/api/memes/:id", (req, res) => {
   const row = db.prepare(`
-    SELECT id, title, description, filename, media_type, mime_type, size, created_at
+    SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id
     FROM memes WHERE id = ? AND hidden = 0
   `).get(req.params.id);
   if (!row) return res.status(404).json({ error: "投稿が見つかりません。" });
-  res.json({ ...row, url: `/uploads/${encodeURIComponent(row.filename)}` });
+  res.json({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` });
 });
 
 app.post("/api/memes", upload.single("media"), async (req, res) => {
@@ -169,6 +201,7 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
     const maxSize = mediaType === "image" ? IMAGE_LIMIT : VIDEO_LIMIT;
     if (file.size > maxSize) throw new Error(mediaType === "image" ? "画像は10MB以下にしてください。" : "動画は50MB以下にしてください。");
 
+    const posterId = getPosterIdentity(req, res);
     const ipHash = getIpHash(req);
     const recent = db.prepare(`
       SELECT COUNT(*) AS count FROM memes
@@ -202,9 +235,10 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       mime_type: detected.mime,
       size: file.size,
       ip_hash: ipHash,
-      delete_token_hash: deleteTokenHash
+      delete_token_hash: deleteTokenHash,
+      poster_id: posterId
     });
-    return res.status(201).json({ id, deleteToken, message: "投稿しました。" });
+    return res.status(201).json({ id, deleteToken, posterId, message: "投稿しました。" });
   } catch (error) {
     if (finalPath) await unlink(finalPath).catch(() => {});
     await unlink(file.path).catch(() => {});
