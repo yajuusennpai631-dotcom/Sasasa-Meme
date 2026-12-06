@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f2">
+  <meta name="description" content="佐々木先輩にまつわるミームを集める投稿ギャラリー。">
+  <title>佐々ミーム集</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="佐々ミーム集トップ">
+      <span class="brand-mark">S</span>
+      <span><strong>佐々ミーム集</strong><small>SASA MEME COLLECTION</small></span>
+    </a>
+    <a class="header-link" href="#upload">投稿する <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">THE SASA MEME ARCHIVE</p>
+      <h1>佐々木先輩の<br><span>ミームを集めよう。</span></h1>
+      <p class="hero-copy">画像も動画も、登録なしで投稿できるミームギャラリー。</p>
+      <a class="primary-button" href="#upload">ミームを投稿する <span aria-hidden="true">↓</span></a>
+      <div class="hero-note"><span class="status-dot"></span> アカウント登録不要・閲覧無料</div>
+    </section>
+
+    <section class="gallery-section" id="gallery">
+      <div class="section-heading">
+        <div><p class="eyebrow">COLLECTION</p><h2>ミーム一覧</h2></div>
+        <span class="count" id="count">読み込み中</span>
+      </div>
+      <div class="toolbar">
+        <span>新着順</span>
+        <span>画像・動画</span>
+      </div>
+      <div class="gallery" id="gallery-grid" aria-live="polite"></div>
+      <p class="empty-state" id="empty" hidden>まだ投稿はありません。最初のミームを投稿してみましょう。</p>
+      <button class="secondary-button" id="load-more" hidden>さらに読み込む</button>
+    </section>
+
+    <section class="upload-section" id="upload">
+      <div class="upload-intro">
+        <p class="eyebrow">CONTRIBUTE</p>
+        <h2>ミームを<br>投稿する。</h2>
+        <p>アカウント登録もログインも不要。画像・動画を選んで投稿できます。</p>
+        <ul><li>画像は10MBまで</li><li>動画は50MBまで</li><li>JPEG / PNG / WebP / MP4 / WebM / MOV</li></ul>
+      </div>
+      <form id="upload-form" class="upload-form">
+        <label class="dropzone" id="dropzone">
+          <input id="media" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" required>
+          <span class="upload-icon">＋</span>
+          <strong>ファイルを選択</strong>
+          <span>またはここにドラッグ＆ドロップ</span>
+          <small id="file-name">画像または動画を選択してください</small>
+        </label>
+        <label class="field-label" for="title">タイトル <span>任意・80文字まで</span></label>
+        <input class="text-input" id="title" name="title" maxlength="80" placeholder="例：今日の佐々木先輩">
+        <label class="field-label" for="description">説明 <span>任意・300文字まで</span></label>
+        <textarea class="text-input" id="description" name="description" maxlength="300" rows="3" placeholder="ミームの説明など"></textarea>
+        <label class="honeypot" aria-hidden="true">ウェブサイト<input name="website" tabindex="-1" autocomplete="off"></label>
+        <label class="agreement"><input id="agreement" type="checkbox" required><span>投稿する権利があるメディアであり、個人情報や本人の同意のない写真などを含まないことを確認しました。</span></label>
+        <button class="primary-button submit-button" id="submit" type="submit">投稿する <span aria-hidden="true">↗</span></button>
+        <p class="form-message" id="form-message" role="status"></p>
+      </form>
+    </section>
+  </main>
+
+  <footer><strong>佐々ミーム集</strong><span>投稿内容は公開されます。個人情報・権利侵害・嫌がらせ目的の投稿は禁止です。</span></footer>
+
+  <dialog id="viewer" class="viewer">
+    <button class="viewer-close" id="viewer-close" aria-label="閉じる">×</button>
+    <div id="viewer-media"></div>
+    <div class="viewer-info"><h3 id="viewer-title"></h3><p id="viewer-description"></p><button class="report-button" id="report-button">この投稿を通報</button></div>
+  </dialog>
+</body>
+</html>
