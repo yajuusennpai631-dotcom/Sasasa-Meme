@@ -1,0 +1,245 @@
+import express from "express";
+import helmet from "helmet";
+import multer from "multer";
+import Database from "better-sqlite3";
+import sharp from "sharp";
+import { fileTypeFromFile } from "file-type";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { mkdir, rename, unlink } from "node:fs/promises";
+import path from "node:path";
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = process.env.DATA_DIR || "/data";
+const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
+const TEMP_DIR = path.join(DATA_DIR, "tmp");
+const DB_PATH = path.join(DATA_DIR, "memes.sqlite");
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const IP_HASH_SECRET = process.env.IP_HASH_SECRET || "change-this-before-deploying";
+const IMAGE_LIMIT = 10 * 1024 * 1024;
+const VIDEO_LIMIT = 50 * 1024 * 1024;
+const TOTAL_LIMIT = VIDEO_LIMIT;
+
+await mkdir(UPLOAD_DIR, { recursive: true });
+await mkdir(TEMP_DIR, { recursive: true });
+
+const db = new Database(DB_PATH);
+db.pragma("journal_mode = WAL");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS memes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    filename TEXT NOT NULL,
+    media_type TEXT NOT NULL CHECK(media_type IN ('image', 'video')),
+    mime_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    ip_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    hidden INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meme_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    ip_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_memes_created ON memes(hidden, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_memes_ip_created ON memes(ip_hash, created_at);
+`);
+
+app.disable("x-powered-by");
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "same-site" },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      imgSrc: ["'self'", "data:"],
+      mediaSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'"],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      frameAncestors: ["'none'"]
+    }
+  }
+}));
+app.use(express.json({ limit: "16kb" }));
+app.use(express.static("public", { extensions: ["html"] }));
+app.use("/uploads", express.static(UPLOAD_DIR, {
+  dotfiles: "deny",
+  index: false,
+  maxAge: "1d",
+  setHeaders(res) {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "inline");
+  }
+}));
+
+function getIpHash(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress) || "unknown";
+  return createHash("sha256").update(IP_HASH_SECRET).update(ip).digest("hex");
+}
+
+function sameToken(a, b) {
+  if (!a || !b) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function requireAdmin(req, res, next) {
+  const token = req.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  if (!ADMIN_TOKEN || !sameToken(token, ADMIN_TOKEN)) {
+    return res.status(401).json({ error: "管理者認証に失敗しました。" });
+  }
+  next();
+}
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: TEMP_DIR,
+    filename: (_req, _file, callback) => callback(null, randomUUID())
+  }),
+  limits: { fileSize: TOTAL_LIMIT, files: 1, fields: 3, fieldSize: 1000 },
+  fileFilter: (_req, file, callback) => {
+    const allowed = new Set([
+      "image/jpeg", "image/png", "image/webp",
+      "video/mp4", "video/webm", "video/quicktime"
+    ]);
+    callback(null, allowed.has(file.mimetype));
+  }
+});
+
+const insertMeme = db.prepare(`
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash)
+`);
+
+app.get("/api/memes", (req, res) => {
+  const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
+  const limit = 24;
+  const rows = db.prepare(`
+    SELECT id, title, description, filename, media_type, mime_type, size, created_at
+    FROM memes WHERE hidden = 0
+    ORDER BY created_at DESC LIMIT ? OFFSET ?
+  `).all(limit, (page - 1) * limit);
+  const total = db.prepare("SELECT COUNT(*) AS count FROM memes WHERE hidden = 0").get().count;
+  res.json({ items: rows.map(row => ({ ...row, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
+});
+
+app.post("/api/memes", upload.single("media"), async (req, res) => {
+  const file = req.file;
+  if (!file) return res.status(400).json({ error: "画像または動画を選択してください。" });
+
+  let finalPath;
+  try {
+    const title = String(req.body.title || "").trim().slice(0, 80);
+    const description = String(req.body.description || "").trim().slice(0, 300);
+    if (req.body.website) {
+      await unlink(file.path);
+      return res.status(400).json({ error: "投稿できませんでした。" });
+    }
+    if (file.size === 0) throw new Error("空のファイルです。");
+
+    const detected = await fileTypeFromFile(file.path);
+    const allowed = new Map([
+      ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"],
+      ["video/mp4", "mp4"], ["video/webm", "webm"], ["video/quicktime", "mov"]
+    ]);
+    const extension = detected && allowed.get(detected.mime);
+    if (!extension || detected.mime !== file.mimetype) {
+      throw new Error("対応していないファイル形式です。");
+    }
+
+    const mediaType = detected.mime.startsWith("image/") ? "image" : "video";
+    const maxSize = mediaType === "image" ? IMAGE_LIMIT : VIDEO_LIMIT;
+    if (file.size > maxSize) throw new Error(mediaType === "image" ? "画像は10MB以下にしてください。" : "動画は50MB以下にしてください。");
+
+    const ipHash = getIpHash(req);
+    const recent = db.prepare(`
+      SELECT COUNT(*) AS count FROM memes
+      WHERE ip_hash = ? AND created_at >= datetime('now', '-1 hour')
+    `).get(ipHash).count;
+    if (recent >= 5) throw new Error("投稿回数の上限に達しました。1時間ほど待ってから投稿してください。");
+
+    const id = randomUUID();
+    const filename = `${id}.${extension}`;
+    finalPath = path.join(UPLOAD_DIR, filename);
+
+    if (mediaType === "image") {
+      const image = sharp(file.path, { limitInputPixels: 40000000 });
+      const metadata = await image.metadata();
+      if (!metadata.width || !metadata.height || metadata.width > 10000 || metadata.height > 10000) {
+        throw new Error("画像サイズが大きすぎます。");
+      }
+      await image.rotate().toFile(finalPath);
+    } else {
+      await rename(file.path, finalPath);
+    }
+
+    insertMeme.run({
+      id,
+      title: title || "無題のミーム",
+      description,
+      filename,
+      media_type: mediaType,
+      mime_type: detected.mime,
+      size: file.size,
+      ip_hash: ipHash
+    });
+    return res.status(201).json({ id, message: "投稿しました。" });
+  } catch (error) {
+    if (finalPath) await unlink(finalPath).catch(() => {});
+    await unlink(file.path).catch(() => {});
+    return res.status(400).json({ error: error.message || "投稿に失敗しました。" });
+  }
+});
+
+app.post("/api/memes/:id/report", (req, res) => {
+  const meme = db.prepare("SELECT id FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
+  if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
+  const reason = String(req.body.reason || "").trim().slice(0, 200);
+  if (!reason) return res.status(400).json({ error: "通報理由を入力してください。" });
+  db.prepare("INSERT INTO reports (meme_id, reason, ip_hash) VALUES (?, ?, ?)").run(meme.id, reason, getIpHash(req));
+  res.status(201).json({ message: "通報を受け付けました。" });
+});
+
+app.get("/api/admin/reports", requireAdmin, (_req, res) => {
+  const reports = db.prepare(`
+    SELECT r.id, r.meme_id, r.reason, r.created_at, m.title, m.filename
+    FROM reports r JOIN memes m ON m.id = r.meme_id
+    ORDER BY r.created_at DESC LIMIT 100
+  `).all();
+  res.json({ reports });
+});
+
+app.patch("/api/admin/memes/:id/hide", requireAdmin, (req, res) => {
+  const result = db.prepare("UPDATE memes SET hidden = 1 WHERE id = ?").run(req.params.id);
+  if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
+  res.json({ message: "投稿を非公開にしました。" });
+});
+
+app.delete("/api/admin/memes/:id", requireAdmin, async (req, res) => {
+  const meme = db.prepare("SELECT filename FROM memes WHERE id = ?").get(req.params.id);
+  if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
+  db.prepare("DELETE FROM reports WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
+  await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
+  res.json({ message: "投稿を削除しました。" });
+});
+
+app.use((error, _req, res, _next) => {
+  if (error instanceof multer.MulterError) {
+    const message = error.code === "LIMIT_FILE_SIZE" ? "ファイル容量の上限を超えています。" : "アップロード内容を確認してください。";
+    return res.status(400).json({ error: message });
+  }
+  res.status(500).json({ error: "サーバー内部でエラーが発生しました。" });
+});
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Sasasa Meme is listening on ${PORT}`);
+});
