@@ -19,6 +19,7 @@ const uploadedCount = document.querySelector("#uploaded-count");
 const uploadedEmpty = document.querySelector("#uploaded-empty");
 const DELETE_KEYS_STORAGE = "sasa-meme-delete-keys-v1";
 let currentPosterId = "";
+let currentCollection = new URLSearchParams(window.location.search).get("collection") === "craft" ? "craft" : "sasa";
 
 function getDeleteKeys() {
   try {
@@ -146,7 +147,9 @@ function showMeme(item) {
 async function shareMeme(item) {
   const shareUrl = new URL(window.location.href);
   shareUrl.searchParams.set("meme", item.id);
-  const shareData = { title: item.title, text: item.description || "佐々ミーム集の投稿", url: shareUrl.href };
+  shareUrl.searchParams.set("collection", currentCollection);
+  const collectionName = currentCollection === "craft" ? "ものづくり班ミーム集" : "佐々ミーム集";
+  const shareData = { title: item.title, text: item.description || `${collectionName}の投稿`, url: shareUrl.href };
 
   try {
     if (navigator.share) {
@@ -219,7 +222,7 @@ async function loadMemes(reset = false) {
   }
   loadMore.disabled = true;
   try {
-    const response = await fetch(`/api/memes?page=${page}`);
+    const response = await fetch(`/api/memes?page=${page}&collection=${currentCollection}`);
     if (!response.ok) throw new Error("一覧を読み込めませんでした。");
     const data = await response.json();
     total = data.total;
@@ -275,6 +278,7 @@ form.addEventListener("submit", async event => {
   message.textContent = "ファイルを確認して投稿しています。";
   try {
     const body = new FormData(form);
+    body.set("collection", currentCollection);
     const response = await fetch("/api/memes", { method: "POST", body });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "投稿に失敗しました。");
@@ -296,6 +300,22 @@ form.addEventListener("submit", async event => {
   }
 });
 
+function setCollection() {
+  const params = new URLSearchParams(window.location.search);
+  currentCollection = params.get("collection") === "craft" ? "craft" : "sasa";
+  const craft = currentCollection === "craft";
+  document.querySelector("#collection-switch").value = currentCollection;
+  const name = craft ? "ものづくり班ミーム集" : "佐々ミーム集";
+  document.querySelector(".brand strong").textContent = name;
+  document.querySelector(".brand small").textContent = craft ? "MONOZUKURI MEME COLLECTION" : "SASA MEME COLLECTION";
+  document.querySelector("#hero-title").innerHTML = craft ? "ものづくり班の<br><span>ミームを集めよう。</span>" : "佐々木先輩の<br><span>ミームを集めよう。</span>";
+  document.querySelector("#hero-copy").textContent = `${name}の画像や動画を、登録なしで投稿できるギャラリー。`;
+  document.querySelector("#gallery-title").textContent = `${name}・ミーム一覧`;
+  document.querySelector("#upload-title").innerHTML = `${name}に<br>投稿する。`;
+  document.querySelector("#footer-brand").textContent = name;
+  document.title = `${name} | ミームギャラリー`;
+}
+
 function setView() {
   const view = window.location.hash === "#upload" ? "upload" : "gallery";
   document.body.classList.toggle("view-upload", view === "upload");
@@ -304,6 +324,18 @@ function setView() {
 }
 
 window.addEventListener("hashchange", setView);
+document.querySelector("#collection-switch").addEventListener("change", event => {
+  const url = new URL(window.location.href);
+  if (event.target.value === "craft") url.searchParams.set("collection", "craft");
+  else url.searchParams.delete("collection");
+  url.searchParams.delete("meme");
+  window.history.pushState({}, "", url);
+  setCollection();
+  if (viewer.open) viewer.close();
+  message.textContent = "";
+  loadMemes(true);
+});
+setCollection();
 setView();
 
 loadMore.addEventListener("click", () => loadMemes());
