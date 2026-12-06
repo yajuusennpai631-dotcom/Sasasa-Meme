@@ -105,12 +105,8 @@ const upload = multer({
     filename: (_req, _file, callback) => callback(null, randomUUID())
   }),
   limits: { fileSize: TOTAL_LIMIT, files: 1, fields: 3, fieldSize: 1000 },
-  fileFilter: (_req, file, callback) => {
-    const allowed = new Set([
-      "image/jpeg", "image/png", "image/webp",
-      "video/mp4", "video/webm", "video/quicktime"
-    ]);
-    callback(null, allowed.has(file.mimetype));
+  fileFilter: (_req, _file, callback) => {
+    callback(null, true);
   }
 });
 
@@ -151,8 +147,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       ["video/mp4", "mp4"], ["video/webm", "webm"], ["video/quicktime", "mov"]
     ]);
     const extension = detected && allowed.get(detected.mime);
-    if (!extension || detected.mime !== file.mimetype) {
-      throw new Error("対応していないファイル形式です。");
+    if (!extension) {
+      throw new Error("対応していないファイル形式です。JPEG・PNG・WebP・MP4・WebM・MOVを使用してください。");
     }
 
     const mediaType = detected.mime.startsWith("image/") ? "image" : "video";
