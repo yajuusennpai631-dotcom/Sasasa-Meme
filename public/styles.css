@@ -87,3 +87,5 @@ body{background:#f7f7f7}
 .viewer-actions{flex-wrap:wrap;margin-top:14px}
 .viewer-actions .report-button{margin:0}
 @media(max-width:760px){.uploaded-files{grid-column:1;padding:16px}}
+
+.share-button{padding:7px 10px;border:1px solid #c9c9c9;border-radius:6px;background:#111;color:#fff;font:inherit;font-size:10px;font-weight:700;cursor:pointer}.share-button:hover{background:#444}
