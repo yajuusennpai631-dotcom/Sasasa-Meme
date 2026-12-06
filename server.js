@@ -55,6 +55,9 @@ db.exec(`
 `);
 
 const memeColumns = db.prepare("PRAGMA table_info(memes)").all();
+if (!memeColumns.some(column => column.name === "collection")) {
+  db.exec("ALTER TABLE memes ADD COLUMN collection TEXT NOT NULL DEFAULT 'sasa'");
+}
 if (!memeColumns.some(column => column.name === "poster_id")) {
   db.exec("ALTER TABLE memes ADD COLUMN poster_id TEXT");
 }
@@ -136,15 +139,15 @@ const upload = multer({
     destination: TEMP_DIR,
     filename: (_req, _file, callback) => callback(null, randomUUID())
   }),
-  limits: { fileSize: TOTAL_LIMIT, files: 1, fields: 3, fieldSize: 1000 },
+  limits: { fileSize: TOTAL_LIMIT, files: 1, fields: 4, fieldSize: 1000 },
   fileFilter: (_req, _file, callback) => {
     callback(null, true);
   }
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection)
 `);
 
 app.get("/api/identity", (req, res) => {
@@ -153,14 +156,15 @@ app.get("/api/identity", (req, res) => {
 });
 
 app.get("/api/memes", (req, res) => {
+  const collection = req.query.collection === "craft" ? "craft" : "sasa";
   const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
   const limit = 24;
   const rows = db.prepare(`
     SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id
-    FROM memes WHERE hidden = 0
+    FROM memes WHERE hidden = 0 AND collection = ?
     ORDER BY created_at DESC LIMIT ? OFFSET ?
-  `).all(limit, (page - 1) * limit);
-  const total = db.prepare("SELECT COUNT(*) AS count FROM memes WHERE hidden = 0").get().count;
+  `).all(collection, limit, (page - 1) * limit);
+  const total = db.prepare("SELECT COUNT(*) AS count FROM memes WHERE hidden = 0 AND collection = ?").get(collection).count;
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
 
@@ -181,6 +185,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
   try {
     const title = String(req.body.title || "").trim().slice(0, 80);
     const description = String(req.body.description || "").trim().slice(0, 300);
+    const collection = req.body.collection === "craft" ? "craft" : req.body.collection === "sasa" || !req.body.collection ? "sasa" : null;
+    if (!collection) throw new Error("コレクションの指定が正しくありません。");
     if (req.body.website) {
       await unlink(file.path);
       return res.status(400).json({ error: "投稿できませんでした。" });
@@ -236,7 +242,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       size: file.size,
       ip_hash: ipHash,
       delete_token_hash: deleteTokenHash,
-      poster_id: posterId
+      poster_id: posterId,
+      collection
     });
     return res.status(201).json({ id, deleteToken, posterId, message: "投稿しました。" });
   } catch (error) {
