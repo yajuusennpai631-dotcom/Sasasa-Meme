@@ -320,7 +320,8 @@ function setView() {
   const view = window.location.hash === "#upload" ? "upload" : "gallery";
   document.body.classList.toggle("view-upload", view === "upload");
   document.body.classList.toggle("view-gallery", view === "gallery");
-  document.title = view === "upload" ? "ミームを投稿する | 佐々ミーム集" : "ミーム一覧 | 佐々ミーム集";
+  const collectionName = currentCollection === "craft" ? "ものづくり班ミーム集" : "佐々ミーム集";
+  document.title = view === "upload" ? `投稿する | ${collectionName}` : `ミーム一覧 | ${collectionName}`;
 }
 
 window.addEventListener("hashchange", setView);
