@@ -50,6 +50,7 @@ db.exec(`
 `);
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "same-site" },
   contentSecurityPolicy: {
@@ -79,8 +80,7 @@ app.use("/uploads", express.static(UPLOAD_DIR, {
 }));
 
 function getIpHash(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress) || "unknown";
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
   return createHash("sha256").update(IP_HASH_SECRET).update(ip).digest("hex");
 }
 
