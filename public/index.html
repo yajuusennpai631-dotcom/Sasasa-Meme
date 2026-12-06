@@ -83,6 +83,14 @@
         <button class="primary-button submit-button" id="submit" type="submit">投稿する <span aria-hidden="true">↗</span></button>
         <p class="form-message" id="form-message" role="status"></p>
       </form>
+      <section class="uploaded-files" aria-labelledby="uploaded-heading">
+        <div class="uploaded-heading-row">
+          <h3 id="uploaded-heading">アップロード済みのファイル</h3>
+          <span id="uploaded-count">0件</span>
+        </div>
+        <p class="uploaded-empty" id="uploaded-empty">まだアップロードされたファイルはありません。</p>
+        <ul class="uploaded-list" id="uploaded-list" aria-live="polite"></ul>
+      </section>
     </section>
   </main>
 
