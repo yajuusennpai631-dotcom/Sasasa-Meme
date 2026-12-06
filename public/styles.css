@@ -81,4 +81,9 @@ body{background:#f7f7f7}
 .uploaded-details strong{overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
 .uploaded-details span{color:var(--muted);font-size:10px}
 .uploaded-status{flex:none;padding:5px 8px;border-radius:5px;background:#ededed;color:#222;font-size:10px;font-weight:700}
+.uploaded-actions,.viewer-actions{display:flex;align-items:center;gap:8px}
+.delete-button{flex:none;padding:7px 10px;border:1px solid #c9c9c9;border-radius:6px;background:#fff;color:#333;font:inherit;font-size:10px;font-weight:700;cursor:pointer}
+.delete-button:hover{border-color:#777;background:#f1f1f1}
+.viewer-actions{flex-wrap:wrap;margin-top:14px}
+.viewer-actions .report-button{margin:0}
 @media(max-width:760px){.uploaded-files{grid-column:1;padding:16px}}
