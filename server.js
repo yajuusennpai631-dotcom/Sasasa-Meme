@@ -4,7 +4,7 @@ import multer from "multer";
 import Database from "better-sqlite3";
 import sharp from "sharp";
 import { fileTypeFromFile } from "file-type";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 
@@ -48,6 +48,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_memes_created ON memes(hidden, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_memes_ip_created ON memes(ip_hash, created_at);
 `);
+
+const memeColumns = db.prepare("PRAGMA table_info(memes)").all();
+if (!memeColumns.some(column => column.name === "delete_token_hash")) {
+  db.exec("ALTER TABLE memes ADD COLUMN delete_token_hash TEXT");
+}
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -111,8 +116,8 @@ const upload = multer({
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash)
 `);
 
 app.get("/api/memes", (req, res) => {
@@ -163,6 +168,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
     if (recent >= 5) throw new Error("投稿回数の上限に達しました。1時間ほど待ってから投稿してください。");
 
     const id = randomUUID();
+    const deleteToken = randomBytes(32).toString("hex");
+    const deleteTokenHash = createHash("sha256").update(deleteToken).digest("hex");
     const filename = `${id}.${extension}`;
     finalPath = path.join(UPLOAD_DIR, filename);
 
@@ -185,14 +192,37 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       media_type: mediaType,
       mime_type: detected.mime,
       size: file.size,
-      ip_hash: ipHash
+      ip_hash: ipHash,
+      delete_token_hash: deleteTokenHash
     });
-    return res.status(201).json({ id, message: "投稿しました。" });
+    return res.status(201).json({ id, deleteToken, message: "投稿しました。" });
   } catch (error) {
     if (finalPath) await unlink(finalPath).catch(() => {});
     await unlink(file.path).catch(() => {});
     return res.status(400).json({ error: error.message || "投稿に失敗しました。" });
   }
+});
+
+app.delete("/api/memes/:id", async (req, res) => {
+  const deleteToken = String(req.body.deleteToken || "");
+  if (!/^[a-f0-9]{64}$/.test(deleteToken)) {
+    return res.status(403).json({ error: "この投稿を削除する権限がありません。" });
+  }
+
+  const meme = db.prepare("SELECT filename, delete_token_hash FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
+  if (!meme || !meme.delete_token_hash) {
+    return res.status(404).json({ error: "投稿が見つからないか、削除できません。" });
+  }
+
+  const tokenHash = createHash("sha256").update(deleteToken).digest("hex");
+  if (!sameToken(tokenHash, meme.delete_token_hash)) {
+    return res.status(403).json({ error: "この投稿を削除する権限がありません。" });
+  }
+
+  db.prepare("DELETE FROM reports WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
+  await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
+  res.json({ message: "投稿を削除しました。" });
 });
 
 app.post("/api/memes/:id/report", (req, res) => {
