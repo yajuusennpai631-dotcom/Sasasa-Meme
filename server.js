@@ -132,6 +132,15 @@ app.get("/api/memes", (req, res) => {
   res.json({ items: rows.map(row => ({ ...row, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
 
+app.get("/api/memes/:id", (req, res) => {
+  const row = db.prepare(`
+    SELECT id, title, description, filename, media_type, mime_type, size, created_at
+    FROM memes WHERE id = ? AND hidden = 0
+  `).get(req.params.id);
+  if (!row) return res.status(404).json({ error: "投稿が見つかりません。" });
+  res.json({ ...row, url: `/uploads/${encodeURIComponent(row.filename)}` });
+});
+
 app.post("/api/memes", upload.single("media"), async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: "画像または動画を選択してください。" });
