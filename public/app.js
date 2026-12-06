@@ -10,6 +10,86 @@ const submit = document.querySelector("#submit");
 const viewer = document.querySelector("#viewer");
 const viewerMedia = document.querySelector("#viewer-media");
 const loadingScreen = document.querySelector("#loading-screen");
+const dotCanvas = document.querySelector("#dot-background");
+const dotContext = dotCanvas.getContext("2d");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let dots = [];
+let dotFrame = 0;
+let pointer = { x: -1000, y: -1000 };
+
+function setupDots() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  dotCanvas.width = Math.round(width * ratio);
+  dotCanvas.height = Math.round(height * ratio);
+  dotContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const amount = Math.min(105, Math.max(35, Math.round(width * height / 12500)));
+  dots = Array.from({ length: amount }, () => ({
+    x: Math.random() * width,
+    y: Math.random() * height,
+    vx: (Math.random() - .5) * .32,
+    vy: (Math.random() - .5) * .32,
+    radius: Math.random() * 1.8 + .7
+  }));
+}
+
+function drawDots() {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  dotContext.clearRect(0, 0, width, height);
+  for (let i = 0; i < dots.length; i++) {
+    const dot = dots[i];
+    if (!reducedMotion) {
+      dot.x += dot.vx;
+      dot.y += dot.vy;
+      if (dot.x < -8 || dot.x > width + 8) dot.vx *= -1;
+      if (dot.y < -8 || dot.y > height + 8) dot.vy *= -1;
+    }
+    const dx = pointer.x - dot.x;
+    const dy = pointer.y - dot.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 130 && !reducedMotion) {
+      dotContext.beginPath();
+      dotContext.moveTo(dot.x, dot.y);
+      dotContext.lineTo(pointer.x, pointer.y);
+      dotContext.strokeStyle = `rgba(0,0,0,${(1 - distance / 130) * .14})`;
+      dotContext.lineWidth = 1;
+      dotContext.stroke();
+    }
+    dotContext.beginPath();
+    dotContext.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
+    dotContext.fillStyle = "rgba(0,0,0,.24)";
+    dotContext.fill();
+    for (let j = i + 1; j < dots.length; j++) {
+      const other = dots[j];
+      const gap = Math.hypot(dot.x - other.x, dot.y - other.y);
+      if (gap < 105) {
+        dotContext.beginPath();
+        dotContext.moveTo(dot.x, dot.y);
+        dotContext.lineTo(other.x, other.y);
+        dotContext.strokeStyle = `rgba(0,0,0,${(1 - gap / 105) * .075})`;
+        dotContext.lineWidth = .7;
+        dotContext.stroke();
+      }
+    }
+  }
+  if (!reducedMotion) dotFrame = requestAnimationFrame(drawDots);
+}
+
+setupDots();
+drawDots();
+window.addEventListener("resize", () => {
+  cancelAnimationFrame(dotFrame);
+  setupDots();
+  drawDots();
+});
+window.addEventListener("pointermove", event => {
+  pointer = { x: event.clientX, y: event.clientY };
+}, { passive: true });
+window.addEventListener("pointerleave", () => {
+  pointer = { x: -1000, y: -1000 };
+});
 let initialLoad = true;
 let page = 1;
 let total = 0;
