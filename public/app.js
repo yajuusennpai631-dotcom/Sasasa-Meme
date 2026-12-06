@@ -129,7 +129,7 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   const file = mediaInput.files[0];
   if (!file) return;
-  const isVideo = file.type.startsWith("video/");
+  const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
   const limit = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
   if (file.size > limit) {
     message.textContent = isVideo ? "動画は50MB以下にしてください。" : "画像は10MB以下にしてください。";
