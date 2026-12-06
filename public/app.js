@@ -35,7 +35,7 @@ function renderUploadedFiles(files) {
     const meta = document.createElement("span");
     const type = file.media_type === "video" ? "動画" : "画像";
     const time = new Date(file.created_at.replace(" ", "T") + "Z").toLocaleString("ja-JP", { hour12: false });
-    meta.textContent = `${type} · `${formatSize(file.size)} · `${time}`;
+    meta.textContent = `${type} · ${formatSize(file.size)} · ${time}`;
     details.append(name, meta);
     const status = document.createElement("span");
     status.className = "uploaded-status";
