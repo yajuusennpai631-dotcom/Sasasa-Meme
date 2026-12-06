@@ -116,7 +116,7 @@ async function loadMemes(reset = false) {
     const data = await response.json();
     total = data.total;
     count.textContent = `${total} 件`;
-    renderUploadedFiles(data.items);
+    if (page === 1) renderUploadedFiles(data.items);
     data.items.forEach(item => grid.append(createCard(item)));
     empty.hidden = total !== 0;
     loadMore.hidden = !data.hasMore;
