@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f5f2">
   <meta name="description" content="佐々木先輩にまつわるミームを集める投稿ギャラリー。">
-  <link rel="icon" type="image/png" href="/682.png">
+  <link rel="icon" type="image/png" href="/682.png" id="site-favicon">
   <title>佐々ミーム集</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <div class="logo-floaters" aria-hidden="true">
-    <img src="/682.png" alt="">
+    <img src="/682.png" alt="" class="floating-logo">
     <img src="/682.png" alt="">
     <img src="/682.png" alt="">
     <img src="/682.png" alt="">
@@ -22,15 +22,15 @@
   </div>
   <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
     <div class="loading-content">
-      <img src="/682.png" alt="" width="64" height="64">
+      <img src="/682.png" alt="" width="64" height="64" id="loading-logo">
       <span class="loading-spinner" aria-hidden="true"></span>
-      <strong>佐々ミーム集</strong>
+      <strong id="loading-title">佐々ミーム集</strong>
       <small>LOADING COLLECTION</small>
     </div>
   </div>
   <header class="site-header">
     <a class="brand" href="#gallery" aria-label="佐々ミーム集トップ">
-      <img class="brand-logo" src="/682.png" alt="" width="40" height="40">
+      <img class="brand-logo" src="/682.png" alt="" width="40" height="40" id="brand-logo">
       <span><strong>佐々ミーム集</strong><small>SASA MEME COLLECTION</small></span>
     </a>
     <div class="header-actions"><label class="collection-control" for="collection-switch">コレクション<select id="collection-switch"><option value="sasa">佐々ミーム集</option><option value="craft">ものづくり班ミーム集</option></select></label><a class="header-link" href="#upload">投稿する <span aria-hidden="true">↗</span></a></div>
