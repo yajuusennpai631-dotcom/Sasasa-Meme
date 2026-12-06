@@ -14,9 +14,35 @@ let initialLoad = true;
 let page = 1;
 let total = 0;
 let currentMeme = null;
+const uploadedList = document.querySelector("#uploaded-list");
+const uploadedCount = document.querySelector("#uploaded-count");
+const uploadedEmpty = document.querySelector("#uploaded-empty");
+const uploadedFiles = [];
 
 function formatSize(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
+}
+
+function renderUploadedFiles() {
+  uploadedList.replaceChildren();
+  uploadedCount.textContent = `${uploadedFiles.length}件`;
+  uploadedEmpty.hidden = uploadedFiles.length > 0;
+  uploadedFiles.forEach(file => {
+    const item = document.createElement("li");
+    item.className = "uploaded-item";
+    const details = document.createElement("div");
+    details.className = "uploaded-details";
+    const name = document.createElement("strong");
+    name.textContent = file.name;
+    const meta = document.createElement("span");
+    meta.textContent = `${file.type} · ${formatSize(file.size)} · ${file.time}`;
+    details.append(name, meta);
+    const status = document.createElement("span");
+    status.className = "uploaded-status";
+    status.textContent = "投稿完了";
+    item.append(details, status);
+    uploadedList.append(item);
+  });
 }
 
 function createCard(item) {
@@ -143,6 +169,13 @@ form.addEventListener("submit", async event => {
     const response = await fetch("/api/memes", { method: "POST", body });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "投稿に失敗しました。");
+    uploadedFiles.unshift({
+      name: file.name,
+      size: file.size,
+      type: result.media_type === "video" || isVideo ? "動画" : "画像",
+      time: new Date().toLocaleString("ja-JP", { hour12: false })
+    });
+    renderUploadedFiles();
     form.reset();
     fileName.textContent = "画像または動画を選択してください";
     message.textContent = "投稿しました。ギャラリーに追加しました。";
