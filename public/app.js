@@ -135,7 +135,39 @@ function showMeme(item) {
   document.querySelector("#viewer-title").textContent = item.title;
   document.querySelector("#viewer-description").textContent = item.description || "";
   document.querySelector("#delete-button").hidden = !getDeleteKeys()[item.id];
-  viewer.showModal();
+  if (!viewer.open) viewer.showModal();
+}
+
+async function shareMeme(item) {
+  const shareUrl = new URL(window.location.href);
+  shareUrl.searchParams.set("meme", item.id);
+  const shareData = { title: item.title, text: item.description || "佐々ミーム集の投稿", url: shareUrl.href };
+
+  try {
+    if (navigator.share) {
+      await navigator.share(shareData);
+    } else if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareUrl.href);
+      window.alert("共有リンクをコピーしました。");
+    } else {
+      window.prompt("このリンクをコピーしてください。", shareUrl.href);
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") window.alert("共有リンクを作成できませんでした。");
+  }
+}
+
+async function loadSharedMeme() {
+  const id = new URLSearchParams(window.location.search).get("meme");
+  if (!id) return;
+  try {
+    const response = await fetch(`/api/memes/${encodeURIComponent(id)}`);
+    const item = await response.json();
+    if (!response.ok) throw new Error(item.error || "投稿を読み込めませんでした。");
+    showMeme(item);
+  } catch (error) {
+    message.textContent = error.message;
+  }
 }
 
 async function deleteMeme(item) {
@@ -251,6 +283,9 @@ document.querySelector("#viewer-close").addEventListener("click", () => viewer.c
 document.querySelector("#delete-button").addEventListener("click", () => {
   if (currentMeme) deleteMeme(currentMeme);
 });
+document.querySelector("#share-button").addEventListener("click", () => {
+  if (currentMeme) shareMeme(currentMeme);
+});
 viewer.addEventListener("click", event => {
   if (event.target === viewer) viewer.close();
 });
@@ -273,3 +308,4 @@ document.querySelector("#report-button").addEventListener("click", async () => {
 });
 
 loadMemes();
+loadSharedMeme();
