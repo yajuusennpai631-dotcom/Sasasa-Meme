@@ -17,6 +17,13 @@ let currentMeme = null;
 const uploadedList = document.querySelector("#uploaded-list");
 const uploadedCount = document.querySelector("#uploaded-count");
 const uploadedEmpty = document.querySelector("#uploaded-empty");
+const searchInput = document.querySelector("#search-input");
+const mediaFilter = document.querySelector("#media-filter");
+const sortOrder = document.querySelector("#sort-order");
+const favoritesOnly = document.querySelector("#favorites-only");
+const uploadProgress = document.querySelector("#upload-progress");
+const FAVORITES_STORAGE = "sasa-meme-favorites-v1";
+let searchTimer = null;
 const DELETE_KEYS_STORAGE = "sasa-meme-delete-keys-v1";
 let currentPosterId = "";
 let currentCollection = new URLSearchParams(window.location.search).get("collection") === "craft" ? "craft" : "sasa";
@@ -37,6 +44,16 @@ function saveDeleteKeys(keys) {
   } catch {
     return false;
   }
+}
+
+function getFavorites() {
+  try { const value = JSON.parse(localStorage.getItem(FAVORITES_STORAGE) || "[]"); return new Set(Array.isArray(value) ? value.filter(id => typeof id === "string") : []); } catch { return new Set(); }
+}
+function toggleFavorite(id) {
+  const favorites = getFavorites();
+  if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
+  try { localStorage.setItem(FAVORITES_STORAGE, JSON.stringify([...favorites])); } catch {}
+  loadMemes(true);
 }
 
 function formatSize(bytes) {
@@ -111,6 +128,13 @@ function createCard(item) {
   author.className = "poster-id";
   author.textContent = item.posterId ? `投稿者ID：${item.posterId}` : "投稿者ID：旧投稿";
   info.append(title, description, author);
+  const favorite = document.createElement("button");
+  favorite.type = "button";
+  favorite.className = "favorite-button";
+  favorite.textContent = getFavorites().has(item.id) ? "★ お気に入り" : "☆ お気に入り";
+  favorite.setAttribute("aria-pressed", String(getFavorites().has(item.id)));
+  favorite.addEventListener("click", event => { event.stopPropagation(); toggleFavorite(item.id); });
+  info.append(favorite);
   card.append(wrap, info);
   const open = () => showMeme(item);
   card.addEventListener("click", open);
@@ -141,12 +165,14 @@ function showMeme(item) {
   document.querySelector("#viewer-description").textContent = item.description || "";
   document.querySelector("#viewer-poster").textContent = item.posterId ? `投稿者ID：${item.posterId}` : "投稿者ID：旧投稿";
   document.querySelector("#delete-button").hidden = !getDeleteKeys()[item.id];
+  const favoriteButton = document.querySelector("#favorite-button");
+  favoriteButton.textContent = getFavorites().has(item.id) ? "★ お気に入り済み" : "☆ お気に入りに追加";
+  favoriteButton.setAttribute("aria-pressed", String(getFavorites().has(item.id)));
   if (!viewer.open) viewer.showModal();
 }
 
 async function shareMeme(item) {
-  const shareUrl = new URL(window.location.href);
-  shareUrl.searchParams.set("meme", item.id);
+  const shareUrl = new URL(`/meme/${encodeURIComponent(item.id)}`, window.location.origin);
   shareUrl.searchParams.set("collection", currentCollection);
   const collectionName = currentCollection === "craft" ? "ものづくり班ミーム集" : "佐々ミーム集";
   const shareData = { title: item.title, text: item.description || `${collectionName}の投稿`, url: shareUrl.href };
@@ -166,7 +192,7 @@ async function shareMeme(item) {
 }
 
 async function loadSharedMeme() {
-  const id = new URLSearchParams(window.location.search).get("meme");
+  const id = window.location.pathname.match(/^\\/meme\\/([a-f0-9-]{20,})$/i)?.[1] || new URLSearchParams(window.location.search).get("meme");
   if (!id) return;
   try {
     const response = await fetch(`/api/memes/${encodeURIComponent(id)}`);
@@ -222,13 +248,15 @@ async function loadMemes(reset = false) {
   }
   loadMore.disabled = true;
   try {
-    const response = await fetch(`/api/memes?page=${page}&collection=${currentCollection}`);
+    const params = new URLSearchParams({ page: String(page), collection: currentCollection, sort: sortOrder.value, type: mediaFilter.value, q: searchInput.value.trim() });
+    const response = await fetch(`/api/memes?${params}`);
     if (!response.ok) throw new Error("一覧を読み込めませんでした。");
     const data = await response.json();
     total = data.total;
     count.textContent = `${total} 件`;
-    if (page === 1) renderUploadedFiles(data.items);
-    data.items.forEach(item => grid.append(createCard(item)));
+    let items = data.items;
+    if (favoritesOnly.checked) { const favorites = getFavorites(); items = items.filter(item => favorites.has(item.id)); }
+    items.forEach(item => grid.append(createCard(item)));
     empty.hidden = total !== 0;
     loadMore.hidden = !data.hasMore;
     page += 1;
@@ -241,6 +269,34 @@ async function loadMemes(reset = false) {
       loadingScreen.classList.add("is-hidden");
     }
   }
+}
+
+async function loadUploadHistory() {
+  try {
+    const response = await fetch(`/api/memes/history?collection=${currentCollection}`, { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "履歴を読み込めませんでした。");
+    renderUploadedFiles(data.items || []);
+  } catch { uploadedEmpty.textContent = "アップロード履歴を読み込めませんでした。"; }
+}
+
+function uploadWithProgress(body) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/memes");
+    request.upload.addEventListener("progress", event => {
+      if (!event.lengthComputable) return;
+      const percent = Math.round(event.loaded / event.total * 100);
+      uploadProgress.hidden = false; uploadProgress.value = percent;
+      message.textContent = `アップロード中… ${percent}%`;
+    });
+    request.addEventListener("load", () => {
+      let result; try { result = JSON.parse(request.responseText); } catch { reject(new Error("サーバーから正しい応答がありません。")); return; }
+      if (request.status < 200 || request.status >= 300) reject(new Error(result.error || "投稿に失敗しました。")); else resolve(result);
+    });
+    request.addEventListener("error", () => reject(new Error("通信に失敗しました。")));
+    request.send(body);
+  });
 }
 
 mediaInput.addEventListener("change", () => {
@@ -279,9 +335,9 @@ form.addEventListener("submit", async event => {
   try {
     const body = new FormData(form);
     body.set("collection", currentCollection);
-    const response = await fetch("/api/memes", { method: "POST", body });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "投稿に失敗しました。");
+    uploadProgress.hidden = false;
+    uploadProgress.value = 0;
+    const result = await uploadWithProgress(body);
     const keys = getDeleteKeys();
     keys[result.id] = result.deleteToken;
     const deleteKeySaved = saveDeleteKeys(keys);
@@ -290,13 +346,14 @@ form.addEventListener("submit", async event => {
     message.textContent = deleteKeySaved
       ? "投稿しました。ギャラリーに追加しました。"
       : "投稿しましたが、削除キーを保存できませんでした。このブラウザからは削除できません。";
-    await loadMemes(true);
+    await Promise.all([loadMemes(true), loadUploadHistory()]);
     window.location.hash = "gallery";
   } catch (error) {
     message.textContent = error.message;
   } finally {
     submit.disabled = false;
     submit.innerHTML = '投稿する <span aria-hidden="true">↗</span>';
+    uploadProgress.hidden = true;
   }
 });
 
@@ -331,6 +388,10 @@ function setView() {
 }
 
 window.addEventListener("hashchange", setView);
+searchInput.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadMemes(true), 250); });
+mediaFilter.addEventListener("change", () => loadMemes(true));
+sortOrder.addEventListener("change", () => loadMemes(true));
+favoritesOnly.addEventListener("change", () => loadMemes(true));
 document.querySelector("#collection-switch").addEventListener("change", event => {
   const url = new URL(window.location.href);
   if (event.target.value === "craft") url.searchParams.set("collection", "craft");
@@ -353,6 +414,7 @@ document.querySelector("#delete-button").addEventListener("click", () => {
 document.querySelector("#share-button").addEventListener("click", () => {
   if (currentMeme) shareMeme(currentMeme);
 });
+document.querySelector("#favorite-button").addEventListener("click", () => { if (currentMeme) toggleFavorite(currentMeme.id); });
 viewer.addEventListener("click", event => {
   if (event.target === viewer) viewer.close();
 });
@@ -376,4 +438,5 @@ document.querySelector("#report-button").addEventListener("click", async () => {
 
 loadPosterIdentity();
 loadMemes();
+loadUploadHistory();
 loadSharedMeme();
