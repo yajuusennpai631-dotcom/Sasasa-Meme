@@ -262,7 +262,14 @@ async function loadMemes(reset = false) {
   loadMore.disabled = true;
   try {
     const params = new URLSearchParams({ page: String(page), collection: currentCollection, sort: sortOrder.value, type: mediaFilter.value, q: searchInput.value.trim() });
-    const response = await fetch(`/api/memes?${params}`);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+    let response;
+    try {
+      response = await fetch(`/api/memes?${params}`, { signal: controller.signal });
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
     if (!response.ok) throw new Error("一覧を読み込めませんでした。");
     const data = await response.json();
     total = data.total;
@@ -275,7 +282,9 @@ async function loadMemes(reset = false) {
     loadMore.hidden = !data.hasMore;
     page += 1;
   } catch (error) {
-    count.textContent = error.message;
+    count.textContent = error.name === "AbortError"
+      ? "一覧の読み込みがタイムアウトしました。再読み込みしてください。"
+      : error.message;
   } finally {
     loadMore.disabled = false;
     if (initialLoad) {
