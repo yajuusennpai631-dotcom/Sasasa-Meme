@@ -5,7 +5,7 @@ import Database from "better-sqlite3";
 import sharp from "sharp";
 import { fileTypeFromFile } from "file-type";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, rename, unlink } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 
 const app = express();
@@ -52,6 +52,8 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_memes_created ON memes(hidden, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_memes_ip_created ON memes(ip_hash, created_at);
+  CREATE TABLE IF NOT EXISTS upload_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE INDEX IF NOT EXISTS idx_upload_attempts_ip_created ON upload_attempts(ip_hash, created_at);
 `);
 
 const memeColumns = db.prepare("PRAGMA table_info(memes)").all();
@@ -64,6 +66,10 @@ if (!memeColumns.some(column => column.name === "poster_id")) {
 if (!memeColumns.some(column => column.name === "delete_token_hash")) {
   db.exec("ALTER TABLE memes ADD COLUMN delete_token_hash TEXT");
 }
+if (!memeColumns.some(column => column.name === "sha256")) {
+  db.exec("ALTER TABLE memes ADD COLUMN sha256 TEXT");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_memes_sha256_collection ON memes(sha256, collection)");
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -146,8 +152,8 @@ const upload = multer({
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256)
 `);
 
 app.get("/api/identity", (req, res) => {
@@ -155,16 +161,29 @@ app.get("/api/identity", (req, res) => {
   res.json({ posterId: getPosterIdentity(req, res) });
 });
 
+app.get("/api/memes/history", (req, res) => {
+  const collection = req.query.collection === "craft" ? "craft" : "sasa";
+  const posterId = getPosterIdentity(req, res);
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id FROM memes WHERE poster_id = ? AND collection = ? ORDER BY created_at DESC LIMIT 100").all(posterId, collection);
+  res.set("Cache-Control", "no-store");
+  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })) });
+});
+
 app.get("/api/memes", (req, res) => {
   const collection = req.query.collection === "craft" ? "craft" : "sasa";
   const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
   const limit = 24;
-  const rows = db.prepare(`
-    SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id
-    FROM memes WHERE hidden = 0 AND collection = ?
-    ORDER BY created_at DESC LIMIT ? OFFSET ?
-  `).all(collection, limit, (page - 1) * limit);
-  const total = db.prepare("SELECT COUNT(*) AS count FROM memes WHERE hidden = 0 AND collection = ?").get(collection).count;
+  const type = ["image", "video"].includes(req.query.type) ? req.query.type : "";
+  const sort = ["oldest", "random"].includes(req.query.sort) ? req.query.sort : "newest";
+  const query = String(req.query.q || "").trim().slice(0, 100);
+  const conditions = ["hidden = 0", "collection = ?"];
+  const values = [collection];
+  if (type) { conditions.push("media_type = ?"); values.push(type); }
+  if (query) { conditions.push("(title LIKE ? OR description LIKE ? OR poster_id LIKE ?)"); const term = `%${query}%`; values.push(term, term, term); }
+  const where = conditions.join(" AND ");
+  const order = sort === "oldest" ? "created_at ASC" : sort === "random" ? "RANDOM()" : "created_at DESC";
+  const rows = db.prepare(`SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id FROM memes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values, limit, (page - 1) * limit);
+  const total = db.prepare(`SELECT COUNT(*) AS count FROM memes WHERE ${where}`).get(...values).count;
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
 
@@ -209,11 +228,15 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
 
     const posterId = getPosterIdentity(req, res);
     const ipHash = getIpHash(req);
-    const recent = db.prepare(`
-      SELECT COUNT(*) AS count FROM memes
-      WHERE ip_hash = ? AND created_at >= datetime('now', '-1 hour')
-    `).get(ipHash).count;
+    const attempts = db.prepare("SELECT COUNT(*) AS count FROM upload_attempts WHERE ip_hash = ? AND created_at >= datetime('now', '-10 minutes')").get(ipHash).count;
+    if (attempts >= 10) throw new Error("短時間の投稿操作が多すぎます。10分ほど待ってから再試行してください。");
+    db.prepare("INSERT INTO upload_attempts (ip_hash) VALUES (?)").run(ipHash);
+    const recent = db.prepare("SELECT COUNT(*) AS count FROM memes WHERE ip_hash = ? AND created_at >= datetime('now', '-1 hour')").get(ipHash).count;
     if (recent >= 5) throw new Error("投稿回数の上限に達しました。1時間ほど待ってから投稿してください。");
+    const fileBuffer = await readFile(file.path);
+    const sha256 = createHash("sha256").update(fileBuffer).digest("hex");
+    const duplicate = db.prepare("SELECT id FROM memes WHERE sha256 = ? AND collection = ? AND hidden = 0").get(sha256, collection);
+    if (duplicate) throw new Error("同じファイルはすでに投稿されています。");
 
     const id = randomUUID();
     const deleteToken = randomBytes(32).toString("hex");
@@ -243,7 +266,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       ip_hash: ipHash,
       delete_token_hash: deleteTokenHash,
       poster_id: posterId,
-      collection
+      collection,
+      sha256
     });
     return res.status(201).json({ id, deleteToken, posterId, message: "投稿しました。" });
   } catch (error) {
@@ -306,6 +330,10 @@ app.delete("/api/admin/memes/:id", requireAdmin, async (req, res) => {
   db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
   await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
   res.json({ message: "投稿を削除しました。" });
+});
+
+app.get("/meme/:id", (_req, res) => {
+  res.sendFile(path.resolve("public/index.html"));
 });
 
 app.use((error, _req, res, _next) => {
