@@ -205,7 +205,7 @@ async function shareMeme(item) {
 }
 
 async function loadSharedMeme() {
-  const id = window.location.pathname.match(/^\\/meme\\/([a-f0-9-]{20,})$/i)?.[1] || new URLSearchParams(window.location.search).get("meme");
+  const id = window.location.pathname.match(/^\/meme\/([a-f0-9-]{20,})$/i)?.[1] || new URLSearchParams(window.location.search).get("meme");
   if (!id) return;
   try {
     const response = await fetch(`/api/memes/${encodeURIComponent(id)}`);
