@@ -51,8 +51,10 @@
         <span class="count" id="count">読み込み中</span>
       </div>
       <div class="toolbar">
-        <span>新着順</span>
-        <span>画像・動画</span>
+        <input class="text-input search-input" id="search-input" type="search" maxlength="100" placeholder="タイトル・説明・投稿者IDで検索">
+        <select class="text-input toolbar-select" id="media-filter" aria-label="メディア種類"><option value="">すべて</option><option value="image">画像</option><option value="video">動画</option></select>
+        <select class="text-input toolbar-select" id="sort-order" aria-label="表示順"><option value="newest">新着順</option><option value="oldest">古い順</option><option value="random">ランダム</option></select>
+        <label class="favorite-filter"><input id="favorites-only" type="checkbox">お気に入りのみ</label>
       </div>
       <div class="gallery" id="gallery-grid" aria-live="polite"></div>
       <p class="empty-state" id="empty" hidden>まだ投稿はありません。最初のミームを投稿してみましょう。</p>
@@ -82,6 +84,7 @@
         <label class="honeypot" aria-hidden="true">ウェブサイト<input name="website" tabindex="-1" autocomplete="off"></label>
         <label class="agreement"><input id="agreement" type="checkbox" required><span>投稿する権利があるメディアであり、個人情報や本人の同意のない写真などを含まないことを確認しました。</span></label>
         <button class="primary-button submit-button" id="submit" type="submit">投稿する <span aria-hidden="true">↗</span></button>
+        <progress class="upload-progress" id="upload-progress" max="100" value="0" hidden></progress>
         <p class="form-message" id="form-message" role="status"></p>
       </form>
       <section class="uploaded-files" aria-labelledby="uploaded-heading">
@@ -100,7 +103,7 @@
   <dialog id="viewer" class="viewer">
     <button class="viewer-close" id="viewer-close" aria-label="閉じる">×</button>
     <div id="viewer-media"></div>
-    <div class="viewer-info"><h3 id="viewer-title"></h3><p id="viewer-description"></p><p id="viewer-poster" class="poster-id"></p><div class="viewer-actions"><button class="report-button" id="report-button">この投稿を通報</button><button class="share-button" id="share-button">共有する</button><button class="delete-button" id="delete-button" hidden>自分の投稿を削除</button></div></div>
+    <div class="viewer-info"><h3 id="viewer-title"></h3><p id="viewer-description"></p><p id="viewer-poster" class="poster-id"></p><div class="viewer-actions"><button class="report-button" id="report-button">この投稿を通報</button><button class="share-button" id="share-button">共有する</button><button class="favorite-button" id="favorite-button">☆ お気に入りに追加</button><button class="delete-button" id="delete-button" hidden>自分の投稿を削除</button></div></div>
   </dialog>
 </body>
 </html>
