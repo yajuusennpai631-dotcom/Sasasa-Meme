@@ -28,6 +28,11 @@
       <small>LOADING COLLECTION</small>
     </div>
   </div>
+  <script>
+    window.setTimeout(() => {
+      document.querySelector("#loading-screen")?.classList.add("is-hidden");
+    }, 15000);
+  </script>
   <header class="site-header">
     <a class="brand" href="#gallery" aria-label="佐々ミーム集トップ">
       <img class="brand-logo" src="/682.png" alt="" width="40" height="40" id="brand-logo">
