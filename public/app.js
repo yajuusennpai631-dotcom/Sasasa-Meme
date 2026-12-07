@@ -110,6 +110,19 @@ function createCard(item) {
     media.muted = true;
     media.preload = "metadata";
     media.playsInline = true;
+    media.addEventListener("loadeddata", () => {
+      if (!media.videoWidth || !media.videoHeight || !media.isConnected) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = media.videoWidth;
+      canvas.height = media.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(media, 0, 0, canvas.width, canvas.height);
+      const preview = document.createElement("img");
+      preview.className = "video-thumbnail";
+      preview.alt = `${item.title} の動画プレビュー`;
+      try { preview.src = canvas.toDataURL("image/jpeg", 0.72); media.replaceWith(preview); } catch {}
+    }, { once: true });
   } else {
     media.loading = "lazy";
     media.alt = item.title;
@@ -257,7 +270,8 @@ async function loadMemes(reset = false) {
     let items = data.items;
     if (favoritesOnly.checked) { const favorites = getFavorites(); items = items.filter(item => favorites.has(item.id)); }
     items.forEach(item => grid.append(createCard(item)));
-    empty.hidden = total !== 0;
+    empty.hidden = items.length > 0 || page !== 1;
+    if (!items.length && page === 1) empty.textContent = favoritesOnly.checked ? "お気に入りに登録した投稿はありません。" : "条件に一致する投稿はありません。";
     loadMore.hidden = !data.hasMore;
     page += 1;
   } catch (error) {
