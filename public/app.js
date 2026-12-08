@@ -1,3 +1,4 @@
+(() => {
 const grid = document.querySelector("#gallery-grid");
 const count = document.querySelector("#count");
 const empty = document.querySelector("#empty");
@@ -666,3 +667,5 @@ loadPosterIdentity();
 loadMemes();
 loadUploadHistory();
 loadSharedMeme();
+
+})();
