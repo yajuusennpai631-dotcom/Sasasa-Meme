@@ -143,3 +143,49 @@ body.view-upload .uploaded-files{grid-column:2}
 .auth-name{max-width:180px;overflow:hidden;color:#444;text-overflow:ellipsis;white-space:nowrap}
 .auth-logout{background:#fff;color:#222}
 @media(max-width:600px){.auth-control{gap:5px}.discord-login,.auth-logout{padding:7px 8px;font-size:9px}.auth-name{max-width:90px}}
+
+
+[hidden]{display:none!important}
+button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #777;outline-offset:2px}
+button:disabled{opacity:.55;cursor:not-allowed;transform:none}
+button{touch-action:manipulation}
+.gallery-section>.secondary-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;margin:22px 8px 0 0}
+.uploaded-files{grid-column:1/-1}
+.site-header{height:auto;min-height:76px;gap:16px}
+.header-actions{min-width:0;flex-wrap:wrap;justify-content:flex-end}
+.auth-control{flex-wrap:wrap}
+@media(max-width:760px){
+  .site-header{flex-wrap:wrap;align-items:center;padding-block:12px}
+  .header-actions{width:100%;justify-content:space-between}
+  .uploaded-files{grid-column:1/-1}
+}
+@media(max-width:600px){
+  .site-header{gap:10px;padding-inline:14px}
+  .header-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .auth-control{grid-column:1;min-width:0;gap:5px}
+  .collection-control{grid-column:2;display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .collection-control select{width:clamp(110px,35vw,160px);max-width:none}
+  .header-link{grid-column:1/-1;justify-self:end;padding:5px 0}
+  .auth-name{max-width:110px}
+  .toolbar{gap:8px}
+  .search-input{flex:1 1 100%;min-width:0;max-width:none}
+  .toolbar-select{flex:1 1 calc(50% - 8px);min-width:0}
+  .favorite-filter{flex:1 1 100%;padding:5px 2px}
+  .gallery-section>.secondary-button{margin:16px 6px 0 0;padding:10px 13px;font-size:11px}
+  .viewer{width:calc(100% - 16px);max-height:94vh}
+  .viewer-info{padding:15px}
+  .viewer-actions{gap:7px}
+  .viewer-actions button,.share-tools button,.viewer-reactions button{min-height:38px}
+  .uploaded-item{align-items:flex-start}
+  .uploaded-actions{flex:none}
+}
+@media(max-width:360px){
+  .brand-logo{width:34px;height:34px;flex-basis:34px}
+  .brand strong{font-size:13px}
+  .brand small{font-size:8px;letter-spacing:1px}
+  .collection-control{gap:4px;font-size:8px}
+  .collection-control select{width:112px;padding:6px 4px}
+  .discord-login,.auth-logout{padding:7px 6px;font-size:8px}
+  .auth-name{max-width:82px;font-size:8px}
+}
