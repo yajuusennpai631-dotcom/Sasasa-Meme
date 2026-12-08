@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>管理画面 | 佐々ミーム集</title>
-<link rel="stylesheet" href="/styles.css"><script src="/admin.js" defer></script>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/community.css"><script src="/admin.js" defer></script><script src="/admin-extra.js" defer></script>
 </head>
 <body class="admin-page">
 <header class="site-header"><a class="brand" href="/"><strong>佐々ミーム集 管理画面</strong></a><a href="/">サイトへ戻る</a></header>
 <main class="admin-main">
 <section class="admin-login"><h1>管理者認証</h1><label class="field-label" for="admin-token">管理トークン</label><input class="text-input" id="admin-token" type="password" autocomplete="current-password"><button class="primary-button" id="admin-connect">接続</button><p id="admin-message" role="status"></p></section>
 <section id="admin-content" hidden>
-<div class="admin-toolbar"><h2>投稿管理</h2><select class="text-input" id="admin-status"><option value="">すべて</option><option value="public">公開中</option><option value="hidden">非公開</option><option value="pending">審査待ち</option></select><button class="secondary-button" id="admin-refresh">更新</button></div>
-<div id="admin-items" class="admin-items"></div>
-<h2>通報一覧</h2><div id="admin-reports"></div>
+<div class="admin-toolbar"><h2>投稿管理</h2><select class="text-input" id="admin-status"><option value="">すべて</option><option value="public">公開中</option><option value="hidden">非公開</option><option value="pending">審査待ち</option><option value="trash">ゴミ箱</option></select><button class="secondary-button" id="admin-refresh">更新</button></div>
+<div id="admin-stats" class="admin-stats"></div><div class="admin-bulk"><select id="admin-bulk-action" class="text-input"><option value="">一括操作</option><option value="hide">非公開</option><option value="approve">公開</option><option value="trash">ゴミ箱へ</option><option value="restore">復元</option></select><button class="secondary-button" id="admin-bulk-run">選択項目に適用</button><button class="secondary-button" id="admin-trash-refresh">ゴミ箱を更新</button></div><div id="admin-items" class="admin-items"></div><div id="admin-trash-items" class="admin-items"></div>
+<h2>通報一覧</h2><div id="admin-reports"></div><h2>コメント管理</h2><div id="admin-comments"></div>
 <h2>制限中の投稿者</h2><div id="admin-banned-posters"></div>
 <h2>操作履歴</h2><div id="admin-audit-logs"></div>
 <div class="admin-toolbar"><button class="secondary-button" id="admin-backup">データベースをバックアップ</button></div>

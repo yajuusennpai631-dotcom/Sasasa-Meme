@@ -1,3 +1,4 @@
+(() => {
 const toolbar = document.querySelector(".toolbar");
 const form = document.querySelector("#upload-form");
 const grid = document.querySelector("#gallery-grid");
@@ -214,3 +215,5 @@ collectionSwitch.addEventListener("change", () => {
 });
 loadAlbums();
 loadRanking();
+
+})();
