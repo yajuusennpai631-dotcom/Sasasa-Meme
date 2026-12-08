@@ -707,7 +707,7 @@ app.get("/api/admin/memes", requireAdmin, (req, res) => {
 });
 
 app.patch("/api/admin/memes/:id/approve", requireAdmin, (req, res) => {
-  const result = db.prepare("UPDATE memes SET hidden = 0 WHERE id = ? AND deleted_at IS NULL").run(req.params.id);
+  const result = db.prepare("UPDATE memes SET hidden = 0, review_required = 0 WHERE id = ? AND deleted_at IS NULL").run(req.params.id);
   if (result.changes) db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_approved", req.params.id, "投稿を公開");
   if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
   res.json({ message: "投稿を公開しました。" });
@@ -869,8 +869,19 @@ app.get("/api/memes/:id/views", (req, res) => {
   res.json({ views: count });
 });
 
+app.get("/api/admin/comments", requireAdmin, (_req, res) => {
+  const comments = db.prepare("SELECT c.id, c.meme_id, c.body, c.created_at, a.username, m.title FROM meme_comments c JOIN discord_accounts a ON a.discord_id = c.discord_id JOIN memes m ON m.id = c.meme_id WHERE c.deleted_at IS NULL ORDER BY c.id DESC LIMIT 200").all();
+  res.json({ comments });
+});
+app.delete("/api/admin/comments/:id", requireAdmin, (req, res) => {
+  const result = db.prepare("UPDATE meme_comments SET deleted_at = CURRENT_TIMESTAMP, body = '運営により削除されました。' WHERE id = ? AND deleted_at IS NULL").run(Number(req.params.id));
+  if (!result.changes) return res.status(404).json({ error: "コメントが見つかりません。" });
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("comment_removed", "コメント #" + req.params.id + " を削除");
+  res.json({ message: "コメントを削除しました。" });
+});
+
 app.get("/api/admin/stats", requireAdmin, (_req, res) => {
-  const totals = db.prepare("SELECT COUNT(*) AS posts, SUM(CASE WHEN hidden = 0 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS public_posts, SUM(CASE WHEN hidden = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS hidden_posts, SUM(CASE WHEN review_required = 1 AND hidden = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS pending_posts, SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trashed_posts, COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN size ELSE 0 END),0) AS storage_bytes FROM memes").get();
+  const totals = db.prepare("SELECT COUNT(*) AS posts, SUM(CASE WHEN hidden = 0 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS public_posts, SUM(CASE WHEN hidden = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS hidden_posts, SUM(CASE WHEN review_required = 1 AND hidden = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS pending_posts, COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END),0) AS trashed_posts, COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN size ELSE 0 END),0) AS storage_bytes FROM memes").get();
   const comments = db.prepare("SELECT COUNT(*) AS count FROM meme_comments WHERE deleted_at IS NULL").get().count;
   const reports = db.prepare("SELECT COUNT(*) AS count FROM reports").get().count;
   res.json({ ...totals, comments, reports });
