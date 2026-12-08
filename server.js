@@ -54,6 +54,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_memes_ip_created ON memes(ip_hash, created_at);
   CREATE TABLE IF NOT EXISTS upload_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
   CREATE INDEX IF NOT EXISTS idx_upload_attempts_ip_created ON upload_attempts(ip_hash, created_at);
+  CREATE TABLE IF NOT EXISTS moderation_terms (term TEXT PRIMARY KEY);
 `);
 
 const memeColumns = db.prepare("PRAGMA table_info(memes)").all();
@@ -215,6 +216,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
     const description = String(req.body.description || "").trim().slice(0, 300);
     const category = String(req.body.category || "その他").trim().slice(0, 30) || "その他";
     const tags = [...new Set(String(req.body.tags || "").split(",").map(tag => tag.trim().replace(/^#/, "").slice(0, 30)).filter(Boolean))].slice(0, 10);
+    const category = String(req.body.category || "その他").trim().slice(0, 30) || "その他";
+    const tags = [...new Set(String(req.body.tags || "").split(",").map(tag => tag.trim().replace(/^#/, "").slice(0, 30)).filter(Boolean))].slice(0, 10);
     const collection = req.body.collection === "craft" ? "craft" : req.body.collection === "sasa" || !req.body.collection ? "sasa" : null;
     if (!collection) throw new Error("コレクションの指定が正しくありません。");
     if (req.body.website) {
@@ -248,6 +251,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
     const sha256 = createHash("sha256").update(fileBuffer).digest("hex");
     const duplicate = db.prepare("SELECT id FROM memes WHERE sha256 = ? AND collection = ? AND hidden = 0").get(sha256, collection);
     if (duplicate) throw new Error("同じファイルはすでに投稿されています。");
+    const terms = db.prepare("SELECT term FROM moderation_terms").all().map(row => row.term.toLocaleLowerCase());
+    const reviewRequired = terms.some(term => term && (title + " " + description).toLocaleLowerCase().includes(term));
 
     const id = randomUUID();
     const deleteToken = randomBytes(32).toString("hex");
@@ -281,9 +286,10 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       sha256,
       category,
       tags: JSON.stringify(tags),
-      review_required: 0
+      review_required: reviewRequired ? 1 : 0
     });
-    return res.status(201).json({ id, deleteToken, posterId, message: "投稿しました。" });
+    if (reviewRequired) db.prepare("UPDATE memes SET hidden = 1 WHERE id = ?").run(id);
+    return res.status(201).json({ id, deleteToken, posterId, reviewRequired, message: reviewRequired ? "投稿を受け付けました。管理者の確認後に公開されます。" : "投稿しました。" });
   } catch (error) {
     if (finalPath) await unlink(finalPath).catch(() => {});
     await unlink(file.path).catch(() => {});
@@ -340,6 +346,18 @@ app.get("/api/memes/:id/related", (req, res) => {
   const firstTag = tags[0] || "";
   const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE collection = ? AND hidden = 0 AND id != ? AND (category = ? OR tags LIKE ?) ORDER BY created_at DESC LIMIT 6").all(current.collection, current.id, current.category, "%" + JSON.stringify(firstTag).slice(1, -1) + "%");
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
+});
+
+app.get("/api/admin/moderation-terms", requireAdmin, (_req, res) => {
+  res.json({ terms: db.prepare("SELECT term FROM moderation_terms ORDER BY term").all().map(row => row.term) });
+});
+
+app.put("/api/admin/moderation-terms", requireAdmin, (req, res) => {
+  const terms = Array.isArray(req.body.terms) ? [...new Set(req.body.terms.map(value => String(value).trim().slice(0, 40).toLocaleLowerCase()).filter(Boolean))].slice(0, 100) : null;
+  if (!terms) return res.status(400).json({ error: "NGワード一覧が正しくありません。" });
+  const save = db.transaction(() => { db.prepare("DELETE FROM moderation_terms").run(); const insert = db.prepare("INSERT INTO moderation_terms (term) VALUES (?)"); for (const term of terms) insert.run(term); });
+  save();
+  res.json({ terms });
 });
 
 app.get("/api/admin/memes", requireAdmin, (req, res) => {
