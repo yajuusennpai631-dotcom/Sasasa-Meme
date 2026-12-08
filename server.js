@@ -283,6 +283,14 @@ app.get("/api/memes/:id/qr.svg", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get("/api/memes/:id/history", (req, res) => {
+  const token = req.get("x-delete-token") || "";
+  const meme = db.prepare("SELECT delete_token_hash FROM memes WHERE id = ?").get(req.params.id);
+  if (!meme || !sameToken(createHash("sha256").update(token).digest("hex"), meme.delete_token_hash)) return res.status(403).json({ error: "履歴を見る権限がありません。" });
+  const edits = db.prepare("SELECT title, description, category, tags, album, created_at FROM meme_edits WHERE meme_id = ? ORDER BY id DESC LIMIT 30").all(req.params.id);
+  res.json({ edits });
+});
+
 app.get("/api/memes/:id/reactions", (req, res) => {
   const meme = db.prepare("SELECT id FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
   if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
@@ -524,14 +532,22 @@ app.patch("/api/admin/memes/:id/approve", requireAdmin, (req, res) => {
 
 app.get("/api/admin/reports", requireAdmin, (_req, res) => {
   const reports = db.prepare(`
-    SELECT r.id, r.meme_id, r.reason, r.created_at, m.title, m.filename
+    SELECT MIN(r.id) AS id, r.meme_id, COUNT(*) AS report_count,
+      GROUP_CONCAT(r.reason, ' / ') AS reasons, MAX(r.created_at) AS created_at, m.title, m.filename
     FROM reports r JOIN memes m ON m.id = r.meme_id
-    ORDER BY r.created_at DESC LIMIT 100
+    GROUP BY r.meme_id
+    ORDER BY MAX(r.created_at) DESC LIMIT 100
   `).all();
   res.json({ reports });
 });
 
 
+app.patch("/api/admin/reports/meme/:memeId/resolve", requireAdmin, (req, res) => {
+  const result = db.prepare("DELETE FROM reports WHERE meme_id = ?").run(req.params.memeId);
+  if (!result.changes) return res.status(404).json({ error: "通報が見つかりません。" });
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("reports_resolved", req.params.memeId + " の通報をまとめて処理");
+  res.json({ message: "通報を処理しました。" });
+});
 app.patch("/api/admin/reports/:id/resolve", requireAdmin, (req, res) => {
   const report = db.prepare("SELECT id FROM reports WHERE id = ?").get(req.params.id);
   if (!report) return res.status(404).json({ error: "通報が見つかりません。" });
