@@ -196,7 +196,7 @@ layoutButton.addEventListener("click", () => {
 function enhanceCard(card) {
   if (card.dataset.communityReady) return;
   card.dataset.communityReady = "1";
-  const author = card.querySelector(".poster-id");
+  const author = card.querySelector(".poster-id, .poster-filter-button");
   const posterId = author?.textContent.replace("投稿者ID：", "").trim();
   if (posterId && posterId !== "旧投稿") {
     const profile = make("button", "text-button", "プロフィール");
@@ -253,3 +253,60 @@ window.addEventListener("meme-open", async event => {
   loadComments(activeMeme);
 });
 loadNotifications();
+
+
+async function renderCollectionPage(id) {
+  const main = document.querySelector("main");
+  if (!main) return;
+  main.replaceChildren();
+  const section = make("section", "public-collection-page");
+  section.append(make("p", "eyebrow", "SAVED COLLECTION"), make("h1", "", "コレクション"), make("p", "community-status", "読み込み中…"));
+  main.append(section);
+  try {
+    const data = await request("/api/collections/" + encodeURIComponent(id));
+    section.querySelector("h1").textContent = data.collection.name;
+    section.querySelector(".community-status").textContent = data.collection.description || data.items.length + "件の投稿";
+    const grid = make("div", "gallery");
+    for (const item of data.items) {
+      const link = make("a", "community-profile-post", item.title);
+      link.href = "/meme/" + encodeURIComponent(item.id) + (item.source_collection === "craft" ? "?collection=craft" : "");
+      const media = document.createElement(item.media_type === "video" ? "video" : "img");
+      media.src = item.url; media.loading = "lazy";
+      if (media.tagName === "VIDEO") { media.muted = true; media.preload = "metadata"; }
+      else media.alt = item.title;
+      link.prepend(media); grid.append(link);
+    }
+    section.append(grid);
+    if (!data.items.length) section.append(make("p", "", "このコレクションには投稿がありません。"));
+  } catch (error) { section.querySelector(".community-status").textContent = error.message; }
+}
+
+async function renderProfilePage(posterId) {
+  const main = document.querySelector("main");
+  if (!main) return;
+  main.replaceChildren();
+  const section = make("section", "public-collection-page");
+  section.append(make("p", "eyebrow", "CREATOR PROFILE"), make("h1", "", "投稿者プロフィール"), make("p", "community-status", "読み込み中…"));
+  main.append(section);
+  try {
+    const data = await request("/api/profile/" + encodeURIComponent(posterId));
+    section.querySelector("h1").textContent = data.user?.username || "匿名投稿者";
+    section.querySelector(".community-status").textContent = posterId + " · 投稿数 " + data.stats.posts;
+    const grid = make("div", "gallery");
+    for (const item of data.items) {
+      const link = make("a", "community-profile-post", item.title);
+      link.href = "/meme/" + encodeURIComponent(item.id) + (item.collection === "craft" ? "?collection=craft" : "");
+      const media = document.createElement(item.media_type === "video" ? "video" : "img");
+      media.src = item.url; media.loading = "lazy";
+      if (media.tagName === "VIDEO") { media.muted = true; media.preload = "metadata"; } else media.alt = item.title;
+      link.prepend(media); grid.append(link);
+    }
+    section.append(grid);
+  } catch (error) { section.querySelector(".community-status").textContent = error.message; }
+}
+
+const collectionRoute = location.pathname.match(/^\/collection\/([a-f0-9-]{20,40})$/i);
+const profileRoute = location.pathname.match(/^\/profile\/(MK-[A-F0-9]{16})$/i);
+if (collectionRoute) renderCollectionPage(collectionRoute[1]);
+if (profileRoute) renderProfilePage(profileRoute[1]);
+
