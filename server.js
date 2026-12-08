@@ -612,6 +612,11 @@ app.delete("/api/memes/:id", async (req, res) => {
   }
 
   db.prepare("DELETE FROM reports WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM reactions WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM meme_comments WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM user_collection_items WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM meme_views WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM user_notifications WHERE meme_id = ?").run(req.params.id);
   db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
   db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_deleted", req.params.id, "管理者が投稿を削除");
   await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
@@ -821,7 +826,7 @@ app.delete("/api/follows/:tag", requireDiscord, (req, res) => {
 });
 
 app.get("/api/notifications", requireDiscord, (req, res) => {
-  const rows = db.prepare("SELECT id, type, meme_id, comment_id, message, created_at, read_at FROM user_notifications WHERE recipient_id = ? ORDER BY id DESC LIMIT 50").all(req.account.discord_id);
+  const rows = db.prepare("SELECT n.id, n.type, n.meme_id, n.comment_id, n.message, n.created_at, n.read_at, m.collection FROM user_notifications n LEFT JOIN memes m ON m.id = n.meme_id WHERE n.recipient_id = ? ORDER BY n.id DESC LIMIT 50").all(req.account.discord_id);
   res.json({ notifications: rows, unread: rows.filter(row => !row.read_at).length });
 });
 app.post("/api/notifications/read", requireDiscord, (req, res) => {
@@ -919,6 +924,7 @@ app.delete("/api/admin/trash/:id", requireAdmin, async (req, res) => {
   db.prepare("DELETE FROM meme_comments WHERE meme_id = ?").run(req.params.id);
   db.prepare("DELETE FROM user_collection_items WHERE meme_id = ?").run(req.params.id);
   db.prepare("DELETE FROM meme_views WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM user_notifications WHERE meme_id = ?").run(req.params.id);
   db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
   await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
   res.json({ message: "投稿を完全に削除しました。" });
