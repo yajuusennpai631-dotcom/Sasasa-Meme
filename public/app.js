@@ -103,6 +103,8 @@ function createCard(item) {
   const card = document.createElement("article");
   card.className = "meme-card";
   card.dataset.category = item.category || "その他";
+  card.dataset.memeId = item.id;
+  card.dataset.posterId = item.posterId || "";
   card.dataset.tags = JSON.stringify(item.tags || []);
   card.tabIndex = 0;
   card.setAttribute("role", "button");
@@ -302,6 +304,7 @@ function startSlideshow() {
 
 function showMeme(item) {
   currentMeme = item;
+  window.dispatchEvent(new CustomEvent("meme-open", { detail: item }));
   loadReactions(item);
   showShareTools(item);
   const editButton = document.querySelector("#edit-button");
