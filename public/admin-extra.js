@@ -22,7 +22,7 @@ document.querySelector("#admin-bulk-run").addEventListener("click", async () => 
   } catch (error) { document.querySelector("#admin-message").textContent = error.message; }
 });
 async function refreshAdmin() {
-  await Promise.all([loadStats(), loadTrash()]);
+  await Promise.all([loadStats(), loadTrash(), loadComments()]);
   for (const card of adminItems.querySelectorAll(".admin-item")) addSelect(card);
 }
 async function loadStats() {
@@ -76,3 +76,25 @@ document.querySelector("#admin-connect").addEventListener("click", () => {
   setTimeout(() => { if (!adminContent.hidden) refreshAdmin(); }, 300);
 });
 document.querySelector("#admin-refresh").addEventListener("click", () => setTimeout(refreshAdmin, 300));
+
+async function loadComments() {
+  const target = document.querySelector("#admin-comments");
+  if (!target) return;
+  try {
+    const data = await adminRequest("/api/admin/comments");
+    target.replaceChildren();
+    for (const item of data.comments) {
+      const row = document.createElement("article"); row.className = "admin-item";
+      const text = document.createElement("p"); text.textContent = item.title + " · " + item.username + " · " + item.body;
+      const remove = document.createElement("button"); remove.className = "delete-button"; remove.textContent = "コメントを削除";
+      remove.addEventListener("click", async () => {
+        if (!confirm("このコメントを削除しますか？")) return;
+        await adminRequest("/api/admin/comments/" + item.id, { method: "DELETE" });
+        await loadComments(); await loadStats();
+      });
+      row.append(text, remove); target.append(row);
+    }
+    if (!data.comments.length) target.append(Object.assign(document.createElement("p"), { textContent: "コメントはありません。" }));
+  } catch (error) { document.querySelector("#admin-message").textContent = error.message; }
+}
+if (!adminContent.hidden) refreshAdmin();
