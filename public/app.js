@@ -266,7 +266,8 @@ function showShareTools(item) {
   embed.className = "share-button"; embed.textContent = "埋め込みコードをコピー";
   embed.addEventListener("click", () => {
     const code = '<iframe src="' + location.origin + '/embed/' + encodeURIComponent(item.id) + '" width="640" height="480" loading="lazy"></iframe>';
-    navigator.clipboard?.writeText(code).then(() => window.alert("埋め込みコードをコピーしました。")).catch(() => window.prompt("コピーしてください", code));
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(() => window.alert("埋め込みコードをコピーしました。")).catch(() => window.prompt("コピーしてください", code));
+    else window.prompt("コピーしてください", code);
   });
   const card = document.createElement("button");
   card.className = "share-button"; card.textContent = "共有カードを保存";
@@ -287,7 +288,7 @@ function showShareTools(item) {
 }
 
 function startSlideshow() {
-  if (slideTimer) { clearInterval(slideTimer); slideTimer = null; return; }
+  if (slideTimer) { clearInterval(slideTimer); slideTimer = null; const button = document.querySelector("#slideshow-button"); if (button) button.textContent = "スライドショー"; return; }
   if (!visibleMemes.length) return;
   let index = Math.max(0, visibleMemes.findIndex(item => item.id === currentMeme?.id));
   const button = document.querySelector("#slideshow-button");
