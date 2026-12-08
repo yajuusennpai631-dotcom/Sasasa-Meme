@@ -702,12 +702,12 @@ app.put("/api/admin/moderation-terms", requireAdmin, (req, res) => {
 
 app.get("/api/admin/memes", requireAdmin, (req, res) => {
   const status = req.query.status === "trash" ? "deleted_at IS NOT NULL" : req.query.status === "hidden" ? "hidden = 1 AND deleted_at IS NULL" : req.query.status === "pending" ? "hidden = 1 AND review_required = 1 AND deleted_at IS NULL" : req.query.status === "public" ? "hidden = 0 AND deleted_at IS NULL" : "deleted_at IS NULL";
-  const rows = db.prepare("SELECT id, title, description, filename, media_type, created_at, poster_id, collection, category, tags, hidden FROM memes WHERE " + status + " ORDER BY created_at DESC LIMIT 200").all();
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, created_at, poster_id, collection, category, tags, hidden, deleted_at FROM memes WHERE " + status + " ORDER BY created_at DESC LIMIT 200").all();
   res.json({ items: rows.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
 });
 
 app.patch("/api/admin/memes/:id/approve", requireAdmin, (req, res) => {
-  const result = db.prepare("UPDATE memes SET hidden = 0 WHERE id = ?").run(req.params.id);
+  const result = db.prepare("UPDATE memes SET hidden = 0 WHERE id = ? AND deleted_at IS NULL").run(req.params.id);
   if (result.changes) db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_approved", req.params.id, "投稿を公開");
   if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
   res.json({ message: "投稿を公開しました。" });
@@ -912,6 +912,9 @@ app.delete("/api/admin/trash/:id", requireAdmin, async (req, res) => {
   await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
   res.json({ message: "投稿を完全に削除しました。" });
 });
+
+app.get("/collection/:id", (_req, res) => res.sendFile(path.resolve("public/index.html")));
+app.get("/profile/:posterId", (_req, res) => res.sendFile(path.resolve("public/index.html")));
 
 app.get("/admin", (_req, res) => {
   res.sendFile(path.resolve("public/admin.html"));
