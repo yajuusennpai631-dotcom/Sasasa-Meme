@@ -64,7 +64,7 @@
       </div>
       <div class="gallery" id="gallery-grid" aria-live="polite"></div>
       <p class="empty-state" id="empty" hidden>まだ投稿はありません。最初のミームを投稿してみましょう。</p>
-      <button class="secondary-button" id="load-more" hidden>さらに読み込む</button>
+      <button class="secondary-button" id="load-more" hidden>さらに読み込む</button><button class="secondary-button" id="random-button" type="button">ランダムに見る</button><button class="secondary-button" id="slideshow-button" type="button">スライドショー</button>
     </section>
 
     <section class="upload-section" id="upload">
@@ -77,7 +77,7 @@
       </div>
       <form id="upload-form" class="upload-form">
         <label class="dropzone" id="dropzone">
-          <input id="media" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" required>
+          <input id="media" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" multiple required>
           <span class="upload-icon">＋</span>
           <strong>ファイルを選択</strong>
           <span>またはここにドラッグ＆ドロップ</span>
@@ -109,7 +109,7 @@
   <dialog id="viewer" class="viewer">
     <button class="viewer-close" id="viewer-close" aria-label="閉じる">×</button>
     <div id="viewer-media"></div>
-    <div class="viewer-info"><div id="related-posts" class="related-posts"></div><h3 id="viewer-title"></h3><p id="viewer-description"></p><p id="viewer-poster" class="poster-id"></p><div class="viewer-actions"><button class="report-button" id="report-button">この投稿を通報</button><button class="share-button" id="share-button">共有する</button><button class="favorite-button" id="favorite-button">☆ お気に入りに追加</button><button class="delete-button" id="delete-button" hidden>自分の投稿を削除</button></div></div>
+    <div class="viewer-info"><div id="viewer-reactions" class="viewer-reactions"></div><div id="share-tools" class="share-tools"></div><div id="related-posts" class="related-posts"></div><h3 id="viewer-title"></h3><p id="viewer-description"></p><p id="viewer-poster" class="poster-id"></p><div class="viewer-actions"><button class="report-button" id="report-button">この投稿を通報</button><button class="share-button" id="share-button">共有する</button><button class="favorite-button" id="favorite-button">☆ お気に入りに追加</button><button class="delete-button" id="edit-button" hidden>投稿を編集</button><button class="delete-button" id="delete-button" hidden>自分の投稿を削除</button></div></div>
   </dialog>
 </body>
 </html>
