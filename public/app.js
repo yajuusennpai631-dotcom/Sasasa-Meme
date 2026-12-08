@@ -174,6 +174,23 @@ function showMeme(item) {
     media.alt = item.title;
   }
   viewerMedia.append(media);
+  const relatedContainer = document.querySelector("#related-posts");
+  if (relatedContainer) {
+    relatedContainer.replaceChildren();
+    fetch("/api/memes/" + encodeURIComponent(item.id) + "/related").then(response => response.json()).then(data => {
+      relatedContainer.replaceChildren();
+      if (!data.items?.length) return;
+      const heading = document.createElement("strong");
+      heading.textContent = "関連投稿";
+      relatedContainer.append(heading);
+      for (const related of data.items) {
+        const link = document.createElement("a");
+        link.href = "/meme/" + encodeURIComponent(related.id) + "?collection=" + currentCollection;
+        link.textContent = related.title;
+        relatedContainer.append(link);
+      }
+    }).catch(() => {});
+  }
   document.querySelector("#viewer-title").textContent = item.title;
   document.querySelector("#viewer-description").textContent = item.description || "";
   document.querySelector("#viewer-poster").textContent = item.posterId ? `投稿者ID：${item.posterId}` : "投稿者ID：旧投稿";
