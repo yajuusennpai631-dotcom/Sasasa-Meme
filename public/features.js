@@ -148,7 +148,9 @@ collectionSwitch.addEventListener("change", () => {
   categoryFilter.value = "";
   tagFilter.value = "";
   posterFilter.value = "";
-  filter.category = filter.tag = filter.poster = "";
+  albumFilter.value = "";
+  filter.category = filter.tag = filter.poster = filter.album = "";
+  document.querySelector("#search-input").dispatchEvent(new Event("input", { bubbles: true }));
   showDailyPick();
 });
 showDailyPick();
