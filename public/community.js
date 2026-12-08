@@ -51,7 +51,7 @@ async function loadNotifications() {
       const row = make("button", "notification-row" + (item.read_at ? "" : " unread"), item.message);
       row.type = "button";
       row.addEventListener("click", async () => {
-        if (item.meme_id) location.href = "/meme/" + encodeURIComponent(item.meme_id) + (collectionValue() === "craft" ? "?collection=craft" : "");
+        if (item.meme_id) location.href = "/meme/" + encodeURIComponent(item.meme_id) + (item.collection === "craft" ? "?collection=craft" : "");
       });
       notificationList.append(row);
     }
