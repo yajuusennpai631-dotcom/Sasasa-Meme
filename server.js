@@ -92,6 +92,21 @@ db.exec(`
     detail TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS banned_posters (
+    poster_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS meme_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meme_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    album TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
 `);
 db.exec("CREATE INDEX IF NOT EXISTS idx_memes_sha256_collection ON memes(sha256, collection)");
 
@@ -188,7 +203,7 @@ app.get("/api/identity", (req, res) => {
 app.get("/api/memes/history", (req, res) => {
   const collection = req.query.collection === "craft" ? "craft" : "sasa";
   const posterId = getPosterIdentity(req, res);
-  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id FROM memes WHERE poster_id = ? AND collection = ? ORDER BY created_at DESC LIMIT 100").all(posterId, collection);
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags, album, hidden FROM memes WHERE poster_id = ? AND collection = ? ORDER BY created_at DESC LIMIT 100").all(posterId, collection);
   res.set("Cache-Control", "no-store");
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: `/uploads/${encodeURIComponent(row.filename)}` })) });
 });
@@ -214,7 +229,7 @@ app.get("/api/memes", (req, res) => {
   if (query) { conditions.push("(title LIKE ? OR description LIKE ? OR poster_id LIKE ?)"); const term = `%${query}%`; values.push(term, term, term); }
   const where = conditions.join(" AND ");
   const order = sort === "oldest" ? "created_at ASC" : sort === "random" ? "RANDOM()" : "created_at DESC";
-  const rows = db.prepare(`SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values, limit, (page - 1) * limit);
+  const rows = db.prepare(`SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags, album FROM memes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values, limit, (page - 1) * limit);
   const total = db.prepare(`SELECT COUNT(*) AS count FROM memes WHERE ${where}`).get(...values).count;
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
@@ -248,7 +263,7 @@ app.get("/api/albums", (req, res) => {
 app.get("/api/memes/today", (req, res) => {
   const collection = req.query.collection === "craft" ? "craft" : "sasa";
   const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE collection = ? AND hidden = 0 ORDER BY id").all(collection);
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags, album FROM memes WHERE collection = ? AND hidden = 0 ORDER BY id").all(collection);
   if (!rows.length) return res.json({ item: null });
   const seed = createHash("sha256").update(collection + ":" + today).digest().readUInt32BE(0);
   const row = rows[seed % rows.length];
@@ -300,13 +315,14 @@ app.patch("/api/memes/:id", async (req, res) => {
   const category = String(req.body.category || "その他").trim().slice(0, 30) || "その他";
   const album = String(req.body.album || "").trim().slice(0, 40);
   const tags = [...new Set(String(req.body.tags || "").split(",").map(tag => tag.trim().replace(/^#/, "").slice(0, 30)).filter(Boolean))].slice(0, 10);
+  db.prepare("INSERT INTO meme_edits (meme_id, title, description, category, tags, album) SELECT id, title, description, category, tags, album FROM memes WHERE id = ?").run(req.params.id);
   db.prepare("UPDATE memes SET title = ?, description = ?, category = ?, album = ?, tags = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(title, description, category, album, JSON.stringify(tags), req.params.id);
   db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("owner_edit", req.params.id, "投稿者による投稿情報の編集");
   res.json({ message: "投稿を更新しました。" });
 });
 app.get("/api/memes/:id", (req, res) => {
   const row = db.prepare(`
-    SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id
+    SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags, album, collection
     FROM memes WHERE id = ? AND hidden = 0
   `).get(req.params.id);
   if (!row) return res.status(404).json({ error: "投稿が見つかりません。" });
@@ -346,6 +362,7 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
     if (file.size > maxSize) throw new Error(mediaType === "image" ? "画像は10MB以下にしてください。" : "動画は50MB以下にしてください。");
 
     const posterId = getPosterIdentity(req, res);
+    if (db.prepare("SELECT 1 FROM banned_posters WHERE poster_id = ?").get(posterId)) throw new Error("この投稿者IDは投稿が制限されています。");
     const ipHash = getIpHash(req);
     const attempts = db.prepare("SELECT COUNT(*) AS count FROM upload_attempts WHERE ip_hash = ? AND created_at >= datetime('now', '-10 minutes')").get(ipHash).count;
     if (attempts >= 10) throw new Error("短時間の投稿操作が多すぎます。10分ほど待ってから再試行してください。");
@@ -421,6 +438,7 @@ app.delete("/api/memes/:id", async (req, res) => {
 
   db.prepare("DELETE FROM reports WHERE meme_id = ?").run(req.params.id);
   db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
+  db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_deleted", req.params.id, "管理者が投稿を削除");
   await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
   res.json({ message: "投稿を削除しました。" });
 });
@@ -446,6 +464,24 @@ app.get("/api/memes/:id/related", (req, res) => {
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
 });
 
+
+app.post("/api/admin/posters/:posterId/ban", requireAdmin, (req, res) => {
+  const posterId = String(req.params.posterId || "").slice(0, 40);
+  if (!/^MK-[A-F0-9]{16}$/.test(posterId)) return res.status(400).json({ error: "投稿者IDが正しくありません。" });
+  const reason = String(req.body.reason || "管理者による制限").trim().slice(0, 200);
+  db.prepare("INSERT INTO banned_posters (poster_id, reason) VALUES (?, ?) ON CONFLICT(poster_id) DO UPDATE SET reason = excluded.reason").run(posterId, reason);
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("poster_banned", posterId + " を制限");
+  res.json({ message: "投稿者を制限しました。" });
+});
+app.delete("/api/admin/posters/:posterId/ban", requireAdmin, (req, res) => {
+  const posterId = String(req.params.posterId || "").slice(0, 40);
+  db.prepare("DELETE FROM banned_posters WHERE poster_id = ?").run(posterId);
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("poster_unbanned", posterId + " の制限を解除");
+  res.json({ message: "投稿者制限を解除しました。" });
+});
+app.get("/api/admin/posters/banned", requireAdmin, (_req, res) => {
+  res.json({ posters: db.prepare("SELECT poster_id, reason, created_at FROM banned_posters ORDER BY created_at DESC").all() });
+});
 
 app.get("/api/admin/audit-logs", requireAdmin, (_req, res) => {
   res.json({ logs: db.prepare("SELECT id, action, meme_id, detail, created_at FROM audit_logs ORDER BY id DESC LIMIT 200").all() });
@@ -481,6 +517,7 @@ app.get("/api/admin/memes", requireAdmin, (req, res) => {
 
 app.patch("/api/admin/memes/:id/approve", requireAdmin, (req, res) => {
   const result = db.prepare("UPDATE memes SET hidden = 0 WHERE id = ?").run(req.params.id);
+  if (result.changes) db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_approved", req.params.id, "投稿を公開");
   if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
   res.json({ message: "投稿を公開しました。" });
 });
@@ -504,6 +541,7 @@ app.patch("/api/admin/reports/:id/resolve", requireAdmin, (req, res) => {
 });
 app.patch("/api/admin/memes/:id/hide", requireAdmin, (req, res) => {
   const result = db.prepare("UPDATE memes SET hidden = 1 WHERE id = ?").run(req.params.id);
+  if (result.changes) db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_hidden", req.params.id, "投稿を非公開");
   if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
   res.json({ message: "投稿を非公開にしました。" });
 });
@@ -533,6 +571,7 @@ app.get("/embed/:id", (req, res) => {
   const media = meme.media_type === "video"
     ? '<video src="' + mediaUrl + '" controls playsinline style="width:100%;max-height:80vh;object-fit:contain"></video>'
     : '<img src="' + mediaUrl + '" alt="" style="width:100%;height:auto;display:block">';
+  res.set("Content-Security-Policy", "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors *");
   res.type("html").send('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escapeHtml(meme.title) + '</title><body style="margin:0;background:#111;color:#fff;font:14px sans-serif">' + media + '<p style="padding:8px 12px">' + escapeHtml(meme.title) + '</p></body></html>');
 });
 app.get("/meme/:id", async (req, res, next) => {
