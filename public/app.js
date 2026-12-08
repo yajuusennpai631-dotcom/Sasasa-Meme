@@ -14,6 +14,8 @@ let initialLoad = true;
 let page = 1;
 let total = 0;
 let currentMeme = null;
+let visibleMemes = [];
+let slideTimer = null;
 const uploadedList = document.querySelector("#uploaded-list");
 const uploadedCount = document.querySelector("#uploaded-count");
 const uploadedEmpty = document.querySelector("#uploaded-empty");
@@ -162,8 +164,125 @@ function createCard(item) {
   return card;
 }
 
+async function loadReactions(item) {
+  const target = document.querySelector("#viewer-reactions");
+  if (!target) return;
+  target.replaceChildren();
+  try {
+    const response = await fetch("/api/memes/" + encodeURIComponent(item.id) + "/reactions");
+    const data = await response.json();
+    const labels = [["funny", "😂"], ["like", "👍"], ["wow", "😮"]];
+    for (const [key, emoji] of labels) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "reaction-button";
+      button.textContent = emoji + " " + (data.reactions?.[key] || 0);
+      button.addEventListener("click", async () => {
+        const result = await fetch("/api/memes/" + encodeURIComponent(item.id) + "/reactions", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reaction: key })
+        });
+        const updated = await result.json();
+        if (result.ok) {
+          button.textContent = emoji + " " + (updated.reactions?.[key] || 0);
+          button.classList.toggle("selected", updated.selected);
+        }
+      });
+      target.append(button);
+    }
+  } catch { target.textContent = "リアクションを読み込めませんでした。"; }
+}
+
+async function editMeme(item) {
+  const token = getDeleteKeys()[item.id];
+  if (!token) return;
+  const title = window.prompt("タイトルを編集", item.title);
+  if (title === null) return;
+  const description = window.prompt("説明を編集", item.description || "");
+  if (description === null) return;
+  const response = await fetch("/api/memes/" + encodeURIComponent(item.id), {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deleteToken: token, title, description, category: item.category || "その他", tags: (item.tags || []).join(","), album: item.album || "" })
+  });
+  const result = await response.json();
+  if (!response.ok) return window.alert(result.error || "編集に失敗しました。");
+  item.title = title.trim() || "無題のミーム";
+  item.description = description;
+  document.querySelector("#viewer-title").textContent = item.title;
+  document.querySelector("#viewer-description").textContent = item.description;
+  await loadMemes(true);
+  window.alert("投稿情報を更新しました。");
+}
+
+async function downloadShareCard(item) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200; canvas.height = 630;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#f4f4f4"; context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#111"; context.fillRect(0, 0, 18, canvas.height);
+  context.fillStyle = "#111"; context.font = "bold 48px sans-serif";
+  context.fillText(item.title.slice(0, 28), 70, 105);
+  context.fillStyle = "#666"; context.font = "28px sans-serif";
+  context.fillText(currentCollection === "craft" ? "ものづくり班ミーム集" : "佐々ミーム集", 70, 155);
+  if (item.media_type === "image") {
+    try {
+      const image = new Image(); image.crossOrigin = "anonymous"; image.src = item.url;
+      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
+      const ratio = Math.min(1040 / image.width, 390 / image.height);
+      const width = image.width * ratio, height = image.height * ratio;
+      context.drawImage(image, 70, 195, width, height);
+    } catch { context.fillText("IMAGE", 70, 270); }
+  } else {
+    context.fillStyle = "#222"; context.fillRect(70, 195, 1040, 340);
+    context.fillStyle = "#fff"; context.font = "bold 56px sans-serif"; context.fillText("VIDEO", 510, 385);
+  }
+  context.fillStyle = "#777"; context.font = "20px sans-serif";
+  context.fillText(new URL("/meme/" + item.id, location.origin).href, 70, 590);
+  const link = document.createElement("a");
+  link.download = "meme-share-" + item.id + ".png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+function showShareTools(item) {
+  const target = document.querySelector("#share-tools");
+  if (!target) return;
+  target.replaceChildren();
+  const qr = document.createElement("img");
+  qr.src = "/api/memes/" + encodeURIComponent(item.id) + "/qr.svg";
+  qr.alt = "共有用QRコード";
+  qr.width = 112; qr.height = 112;
+  qr.className = "share-qr";
+  target.append(qr);
+  const embed = document.createElement("button");
+  embed.className = "share-button"; embed.textContent = "埋め込みコードをコピー";
+  embed.addEventListener("click", () => {
+    const code = '<iframe src="' + location.origin + '/embed/' + encodeURIComponent(item.id) + '" width="640" height="480" loading="lazy"></iframe>';
+    navigator.clipboard?.writeText(code).then(() => window.alert("埋め込みコードをコピーしました。")).catch(() => window.prompt("コピーしてください", code));
+  });
+  const card = document.createElement("button");
+  card.className = "share-button"; card.textContent = "共有カードを保存";
+  card.addEventListener("click", () => downloadShareCard(item));
+  target.append(embed, card);
+}
+
+function startSlideshow() {
+  if (slideTimer) { clearInterval(slideTimer); slideTimer = null; return; }
+  if (!visibleMemes.length) return;
+  let index = Math.max(0, visibleMemes.findIndex(item => item.id === currentMeme?.id));
+  const button = document.querySelector("#slideshow-button");
+  if (button) button.textContent = "スライドショー停止";
+  slideTimer = setInterval(() => {
+    index = (index + 1) % visibleMemes.length;
+    showMeme(visibleMemes[index]);
+  }, 4000);
+}
+
 function showMeme(item) {
   currentMeme = item;
+  loadReactions(item);
+  showShareTools(item);
+  const editButton = document.querySelector("#edit-button");
+  if (editButton) editButton.hidden = !getDeleteKeys()[item.id];
   viewerMedia.replaceChildren();
   viewerMedia.className = "viewer-media";
   const media = document.createElement(item.media_type === "video" ? "video" : "img");
@@ -277,6 +396,7 @@ async function loadMemes(reset = false) {
   if (reset) {
     page = 1;
     grid.replaceChildren();
+    visibleMemes = [];
   }
   loadMore.disabled = true;
   try {
@@ -295,6 +415,7 @@ async function loadMemes(reset = false) {
     count.textContent = `${total} 件`;
     let items = data.items;
     if (favoritesOnly.checked) { const favorites = getFavorites(); items = items.filter(item => favorites.has(item.id)); }
+    visibleMemes.push(...items);
     items.forEach(item => grid.append(createCard(item)));
     empty.hidden = items.length > 0 || page !== 1;
     if (!items.length && page === 1) empty.textContent = favoritesOnly.checked ? "お気に入りに登録した投稿はありません。" : "条件に一致する投稿はありません。";
@@ -342,8 +463,8 @@ function uploadWithProgress(body) {
 }
 
 mediaInput.addEventListener("change", () => {
-  const file = mediaInput.files[0];
-  fileName.textContent = file ? `${file.name} · ${formatSize(file.size)}` : "画像または動画を選択してください";
+  const files = Array.from(mediaInput.files || []);
+  fileName.textContent = files.length > 1 ? `${files.length}件選択（最大5件）` : files[0] ? `${files[0].name} · ${formatSize(files[0].size)}` : "画像または動画を選択してください";
 });
 
 const dropzone = document.querySelector("#dropzone");
@@ -363,35 +484,36 @@ dropzone.addEventListener("drop", event => {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
-  const file = mediaInput.files[0];
-  if (!file) return;
-  const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
-  const limit = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
-  if (file.size > limit) {
-    message.textContent = isVideo ? "動画は50MB以下にしてください。" : "画像は10MB以下にしてください。";
-    return;
+  const files = Array.from(mediaInput.files || []);
+  if (!files.length) return;
+  if (files.length > 5) { message.textContent = "一度に投稿できるのは5件までです。"; return; }
+  for (const file of files) {
+    const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
+    const limit = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > limit) { message.textContent = file.name + (isVideo ? "：動画は50MB以下にしてください。" : "：画像は10MB以下にしてください。"); return; }
   }
   submit.disabled = true;
   submit.textContent = "アップロード中…";
-  message.textContent = "ファイルを確認して投稿しています。";
+  uploadProgress.hidden = false;
   try {
-    const body = new FormData(form);
-    body.set("collection", currentCollection);
-    uploadProgress.hidden = false;
-    uploadProgress.value = 0;
-    const result = await uploadWithProgress(body);
     const keys = getDeleteKeys();
-    keys[result.id] = result.deleteToken;
-    const deleteKeySaved = saveDeleteKeys(keys);
+    for (let index = 0; index < files.length; index++) {
+      message.textContent = files.length > 1 ? (index + 1) + "/" + files.length + " 件目を投稿中…" : "ファイルを確認して投稿しています。";
+      const body = new FormData(form);
+      body.set("media", files[index]);
+      body.set("collection", currentCollection);
+      const result = await uploadWithProgress(body);
+      keys[result.id] = result.deleteToken;
+      saveDeleteKeys(keys);
+    }
     form.reset();
     fileName.textContent = "画像または動画を選択してください";
-    message.textContent = deleteKeySaved
-      ? "投稿しました。ギャラリーに追加しました。"
-      : "投稿しましたが、削除キーを保存できませんでした。このブラウザからは削除できません。";
+    message.textContent = files.length + "件の投稿が完了しました。";
     await Promise.all([loadMemes(true), loadUploadHistory()]);
     window.location.hash = "gallery";
   } catch (error) {
-    message.textContent = error.message;
+    message.textContent = error.message + "（それまでに完了した投稿は保存されています）";
+    await Promise.all([loadMemes(true), loadUploadHistory()]);
   } finally {
     submit.disabled = false;
     submit.innerHTML = '投稿する <span aria-hidden="true">↗</span>';
@@ -450,6 +572,7 @@ setView();
 
 loadMore.addEventListener("click", () => loadMemes());
 document.querySelector("#viewer-close").addEventListener("click", () => viewer.close());
+viewer.addEventListener("close", () => { if (slideTimer) { clearInterval(slideTimer); slideTimer = null; const button=document.querySelector("#slideshow-button"); if(button) button.textContent="スライドショー"; } });
 document.querySelector("#delete-button").addEventListener("click", () => {
   if (currentMeme) deleteMeme(currentMeme);
 });
@@ -457,6 +580,15 @@ document.querySelector("#share-button").addEventListener("click", () => {
   if (currentMeme) shareMeme(currentMeme);
 });
 document.querySelector("#favorite-button").addEventListener("click", () => { if (currentMeme) toggleFavorite(currentMeme.id); });
+document.querySelector("#edit-button")?.addEventListener("click", () => { if (currentMeme) editMeme(currentMeme).catch(error => window.alert(error.message)); });
+document.querySelector("#slideshow-button")?.addEventListener("click", startSlideshow);
+document.addEventListener("keydown", event => {
+  if (!viewer.open || !["ArrowLeft", "ArrowRight"].includes(event.key) || !visibleMemes.length) return;
+  const index = visibleMemes.findIndex(item => item.id === currentMeme?.id);
+  if (index < 0) return;
+  event.preventDefault();
+  showMeme(visibleMemes[(index + (event.key === "ArrowRight" ? 1 : -1) + visibleMemes.length) % visibleMemes.length]);
+});
 viewer.addEventListener("click", event => {
   if (event.target === viewer) viewer.close();
 });
@@ -478,6 +610,9 @@ document.querySelector("#report-button").addEventListener("click", async () => {
   }
 });
 
+document.querySelector("#random-button")?.addEventListener("click", async () => {
+  try { const response=await fetch("/api/memes/random?collection="+currentCollection); if(response.redirected) location.href=response.url; else { const data=await response.json(); if(data.item) showMeme(data.item); } } catch { message.textContent="ランダム表示に失敗しました。"; }
+});
 loadPosterIdentity();
 loadMemes();
 loadUploadHistory();
