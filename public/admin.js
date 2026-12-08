@@ -37,6 +37,7 @@ async function refresh() {
   for (const item of m.items) {
     const card = document.createElement("article");
     card.className = "admin-item";
+    card.dataset.id = item.id;
     const title = document.createElement("strong");
     title.textContent = item.title + " · " + item.category;
     const meta = document.createElement("p");
@@ -51,7 +52,7 @@ async function refresh() {
       await api("/api/admin/posters/" + encodeURIComponent(item.poster_id) + "/ban", { method: "POST", body: JSON.stringify({ reason }) });
       await refresh();
     }));
-    actions.append(makeButton("削除", async () => {
+    actions.append(makeButton("ゴミ箱へ", async () => {
       if (confirm("この投稿を完全に削除しますか？")) { await api("/api/admin/memes/" + item.id, { method: "DELETE" }); await refresh(); }
     }, true));
     card.append(title, meta, actions);
