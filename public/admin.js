@@ -63,8 +63,8 @@ async function refresh() {
     const row = document.createElement("article");
     row.className = "admin-item";
     const text = document.createElement("p");
-    text.textContent = "#" + report.id + " · " + report.title + " · " + report.reason + " · " + report.created_at;
-    row.append(text, makeButton("確認済みにする", async () => { await api("/api/admin/reports/" + report.id + "/resolve", { method: "PATCH" }); await refresh(); }));
+    text.textContent = report.title + " · " + report.report_count + "件の通報 · " + report.reasons + " · " + report.created_at;
+    row.append(text, makeButton("確認済みにする", async () => { await api("/api/admin/reports/meme/" + encodeURIComponent(report.meme_id) + "/resolve", { method: "PATCH" }); await refresh(); }));
     reports.append(row);
   }
 
