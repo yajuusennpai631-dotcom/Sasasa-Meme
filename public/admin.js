@@ -44,7 +44,8 @@ async function refresh() {
     meta.textContent = (item.hidden ? "非公開" : "公開中") + " · " + (item.poster_id || "旧投稿") + " · " + item.collection + (item.album ? " · " + item.album : "");
     const actions = document.createElement("div");
     actions.className = "admin-actions";
-    if (item.hidden) actions.append(makeButton("公開する", async () => { await api("/api/admin/memes/" + item.id + "/approve", { method: "PATCH" }); await refresh(); }));
+    if (item.deleted_at) actions.append(makeButton("ゴミ箱から復元", async () => { await api("/api/admin/trash/" + item.id + "/restore", { method: "PATCH" }); await refresh(); }));
+    else if (item.hidden) actions.append(makeButton("公開する", async () => { await api("/api/admin/memes/" + item.id + "/approve", { method: "PATCH" }); await refresh(); }));
     else actions.append(makeButton("非公開にする", async () => { await api("/api/admin/memes/" + item.id + "/hide", { method: "PATCH" }); await refresh(); }));
     if (item.poster_id) actions.append(makeButton("投稿者を制限", async () => {
       const reason = prompt("制限理由（任意）", "ルール違反投稿");
@@ -52,8 +53,11 @@ async function refresh() {
       await api("/api/admin/posters/" + encodeURIComponent(item.poster_id) + "/ban", { method: "POST", body: JSON.stringify({ reason }) });
       await refresh();
     }));
-    actions.append(makeButton("ゴミ箱へ", async () => {
-      if (confirm("この投稿を完全に削除しますか？")) { await api("/api/admin/memes/" + item.id, { method: "DELETE" }); await refresh(); }
+    actions.append(makeButton(item.deleted_at ? "完全削除" : "ゴミ箱へ", async () => {
+      if (confirm(item.deleted_at ? "完全に削除しますか？復元できません。" : "ゴミ箱へ移動しますか？")) {
+        await api(item.deleted_at ? "/api/admin/trash/" + item.id : "/api/admin/memes/" + item.id, { method: "DELETE" });
+        await refresh();
+      }
     }, true));
     card.append(title, meta, actions);
     items.append(card);
