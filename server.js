@@ -69,6 +69,9 @@ if (!memeColumns.some(column => column.name === "delete_token_hash")) {
 if (!memeColumns.some(column => column.name === "sha256")) {
   db.exec("ALTER TABLE memes ADD COLUMN sha256 TEXT");
 }
+if (!memeColumns.some(column => column.name === "category")) db.exec("ALTER TABLE memes ADD COLUMN category TEXT NOT NULL DEFAULT 'その他'");
+if (!memeColumns.some(column => column.name === "tags")) db.exec("ALTER TABLE memes ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
+if (!memeColumns.some(column => column.name === "review_required")) db.exec("ALTER TABLE memes ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0");
 db.exec("CREATE INDEX IF NOT EXISTS idx_memes_sha256_collection ON memes(sha256, collection)");
 
 app.disable("x-powered-by");
@@ -152,8 +155,8 @@ const upload = multer({
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256, category, tags, review_required)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256, @category, @tags, @review_required)
 `);
 
 app.get("/api/identity", (req, res) => {
@@ -166,7 +169,7 @@ app.get("/api/memes/history", (req, res) => {
   const posterId = getPosterIdentity(req, res);
   const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id FROM memes WHERE poster_id = ? AND collection = ? ORDER BY created_at DESC LIMIT 100").all(posterId, collection);
   res.set("Cache-Control", "no-store");
-  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })) });
+  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: `/uploads/${encodeURIComponent(row.filename)}` })) });
 });
 
 app.get("/api/memes", (req, res) => {
@@ -174,15 +177,21 @@ app.get("/api/memes", (req, res) => {
   const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
   const limit = 24;
   const type = ["image", "video"].includes(req.query.type) ? req.query.type : "";
+  const category = String(req.query.category || "").trim().slice(0, 30);
+  const tag = String(req.query.tag || "").trim().slice(0, 30);
+  const poster = String(req.query.poster || "").trim().slice(0, 40);
   const sort = ["oldest", "random"].includes(req.query.sort) ? req.query.sort : "newest";
   const query = String(req.query.q || "").trim().slice(0, 100);
   const conditions = ["hidden = 0", "collection = ?"];
   const values = [collection];
   if (type) { conditions.push("media_type = ?"); values.push(type); }
+  if (category) { conditions.push("category = ?"); values.push(category); }
+  if (tag) { conditions.push("tags LIKE ?"); values.push("%" + JSON.stringify(tag).slice(1, -1) + "%"); }
+  if (poster) { conditions.push("poster_id = ?"); values.push(poster); }
   if (query) { conditions.push("(title LIKE ? OR description LIKE ? OR poster_id LIKE ?)"); const term = `%${query}%`; values.push(term, term, term); }
   const where = conditions.join(" AND ");
   const order = sort === "oldest" ? "created_at ASC" : sort === "random" ? "RANDOM()" : "created_at DESC";
-  const rows = db.prepare(`SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id FROM memes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values, limit, (page - 1) * limit);
+  const rows = db.prepare(`SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values, limit, (page - 1) * limit);
   const total = db.prepare(`SELECT COUNT(*) AS count FROM memes WHERE ${where}`).get(...values).count;
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
@@ -204,6 +213,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
   try {
     const title = String(req.body.title || "").trim().slice(0, 80);
     const description = String(req.body.description || "").trim().slice(0, 300);
+    const category = String(req.body.category || "その他").trim().slice(0, 30) || "その他";
+    const tags = [...new Set(String(req.body.tags || "").split(",").map(tag => tag.trim().replace(/^#/, "").slice(0, 30)).filter(Boolean))].slice(0, 10);
     const collection = req.body.collection === "craft" ? "craft" : req.body.collection === "sasa" || !req.body.collection ? "sasa" : null;
     if (!collection) throw new Error("コレクションの指定が正しくありません。");
     if (req.body.website) {
@@ -267,7 +278,10 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       delete_token_hash: deleteTokenHash,
       poster_id: posterId,
       collection,
-      sha256
+      sha256,
+      category,
+      tags: JSON.stringify(tags),
+      review_required: 0
     });
     return res.status(201).json({ id, deleteToken, posterId, message: "投稿しました。" });
   } catch (error) {
