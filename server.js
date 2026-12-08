@@ -197,6 +197,16 @@ app.get("/api/memes", (req, res) => {
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
 
+app.get("/api/memes/today", (req, res) => {
+  const collection = req.query.collection === "craft" ? "craft" : "sasa";
+  const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE collection = ? AND hidden = 0 ORDER BY id").all(collection);
+  if (!rows.length) return res.json({ item: null });
+  const seed = createHash("sha256").update(collection + ":" + today).digest().readUInt32BE(0);
+  const row = rows[seed % rows.length];
+  res.json({ item: { ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) } });
+});
+
 app.get("/api/memes/:id", (req, res) => {
   const row = db.prepare(`
     SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id
@@ -327,15 +337,7 @@ app.post("/api/memes/:id/report", (req, res) => {
 });
 
 
-app.get("/api/memes/today", (req, res) => {
-  const collection = req.query.collection === "craft" ? "craft" : "sasa";
-  const today = new Date().toISOString().slice(0, 10);
-  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE collection = ? AND hidden = 0 ORDER BY id").all(collection);
-  if (!rows.length) return res.json({ item: null });
-  const seed = createHash("sha256").update(collection + ":" + today).digest().readUInt32BE(0);
-  const row = rows[seed % rows.length];
-  res.json({ item: { ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) } });
-});
+
 
 app.get("/api/memes/:id/related", (req, res) => {
   const current = db.prepare("SELECT id, collection, category, tags FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
