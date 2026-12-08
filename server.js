@@ -3,6 +3,7 @@ import helmet from "helmet";
 import multer from "multer";
 import Database from "better-sqlite3";
 import sharp from "sharp";
+import QRCode from "qrcode";
 import { fileTypeFromFile } from "file-type";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, unlink } from "node:fs/promises";
@@ -175,8 +176,8 @@ const upload = multer({
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256, category, tags, review_required)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256, @category, @tags, @review_required)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256, category, tags, review_required, album)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256, @category, @tags, @review_required, @album)
 `);
 
 app.get("/api/identity", (req, res) => {
@@ -200,6 +201,7 @@ app.get("/api/memes", (req, res) => {
   const category = String(req.query.category || "").trim().slice(0, 30);
   const tag = String(req.query.tag || "").trim().slice(0, 30);
   const poster = String(req.query.poster || "").trim().slice(0, 40);
+  const album = String(req.query.album || "").trim().slice(0, 40);
   const sort = ["oldest", "random"].includes(req.query.sort) ? req.query.sort : "newest";
   const query = String(req.query.q || "").trim().slice(0, 100);
   const conditions = ["hidden = 0", "collection = ?"];
@@ -208,6 +210,7 @@ app.get("/api/memes", (req, res) => {
   if (category) { conditions.push("category = ?"); values.push(category); }
   if (tag) { conditions.push("tags LIKE ?"); values.push("%" + JSON.stringify(tag).slice(1, -1) + "%"); }
   if (poster) { conditions.push("poster_id = ?"); values.push(poster); }
+  if (album) { conditions.push("album = ?"); values.push(album); }
   if (query) { conditions.push("(title LIKE ? OR description LIKE ? OR poster_id LIKE ?)"); const term = `%${query}%`; values.push(term, term, term); }
   const where = conditions.join(" AND ");
   const order = sort === "oldest" ? "created_at ASC" : sort === "random" ? "RANDOM()" : "created_at DESC";
@@ -252,6 +255,18 @@ app.get("/api/memes/today", (req, res) => {
   res.json({ item: { ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) } });
 });
 
+
+app.get("/api/memes/:id/qr.svg", async (req, res, next) => {
+  try {
+    const meme = db.prepare("SELECT id, collection FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
+    if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
+    const siteUrl = process.env.PUBLIC_URL || "https://sasa-meme.up.railway.app";
+    const pageUrl = new URL("/meme/" + encodeURIComponent(meme.id), siteUrl);
+    if (meme.collection === "craft") pageUrl.searchParams.set("collection", "craft");
+    const svg = await QRCode.toString(pageUrl.href, { type: "svg", errorCorrectionLevel: "M", margin: 2, width: 256 });
+    res.type("image/svg+xml").set("Cache-Control", "public, max-age=3600").send(svg);
+  } catch (error) { next(error); }
+});
 
 app.get("/api/memes/:id/reactions", (req, res) => {
   const meme = db.prepare("SELECT id FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
@@ -376,7 +391,8 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       sha256,
       category,
       tags: JSON.stringify(tags),
-      review_required: reviewRequired ? 1 : 0
+      review_required: reviewRequired ? 1 : 0,
+      album: String(req.body.album || "").trim().slice(0, 40)
     });
     if (reviewRequired) db.prepare("UPDATE memes SET hidden = 1 WHERE id = ?").run(id);
     return res.status(201).json({ id, deleteToken, posterId, reviewRequired, message: reviewRequired ? "投稿を受け付けました。管理者の確認後に公開されます。" : "投稿しました。" });
