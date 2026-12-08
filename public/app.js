@@ -402,6 +402,28 @@ async function deleteMeme(item) {
   }
 }
 
+async function loadAuthStatus() {
+  const control = document.querySelector("#auth-control");
+  try {
+    const response = await fetch("/api/auth/me", { cache: "no-store" }), data = await response.json();
+    control.replaceChildren();
+    if (!data.authenticated) {
+      const login = document.createElement("a");
+      login.className = "discord-login"; login.href = "/auth/discord"; login.textContent = "Discordでログイン";
+      control.append(login); return;
+    }
+    const name = document.createElement("span");
+    name.className = "auth-name"; name.textContent = data.user.username + " · " + data.posterId;
+    const logout = document.createElement("button");
+    logout.className = "auth-logout"; logout.type = "button"; logout.textContent = "ログアウト";
+    logout.addEventListener("click", async () => {
+      const result = await fetch("/auth/logout", { method: "POST" });
+      if (result.ok) await Promise.all([loadAuthStatus(), loadPosterIdentity(), loadUploadHistory()]);
+    });
+    control.append(name, logout);
+  } catch { control.textContent = "認証状態を取得できません"; }
+}
+
 async function loadPosterIdentity() {
   try {
     const response = await fetch("/api/identity", { cache: "no-store" });
@@ -636,6 +658,7 @@ document.querySelector("#report-button").addEventListener("click", async () => {
 document.querySelector("#random-button")?.addEventListener("click", async () => {
   try { const response=await fetch("/api/memes/random?collection="+currentCollection); if(response.redirected) location.href=response.url; else { const data=await response.json(); if(data.item) showMeme(data.item); } } catch { message.textContent="ランダム表示に失敗しました。"; }
 });
+loadAuthStatus();
 loadPosterIdentity();
 loadMemes();
 loadUploadHistory();
