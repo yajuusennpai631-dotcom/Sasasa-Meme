@@ -199,14 +199,23 @@ async function editMeme(item) {
   if (title === null) return;
   const description = window.prompt("説明を編集", item.description || "");
   if (description === null) return;
+  const category = window.prompt("カテゴリを編集", item.category || "その他");
+  if (category === null) return;
+  const tags = window.prompt("タグをカンマ区切りで編集", (item.tags || []).join(","));
+  if (tags === null) return;
+  const album = window.prompt("アルバムを編集（空欄で解除）", item.album || "");
+  if (album === null) return;
   const response = await fetch("/api/memes/" + encodeURIComponent(item.id), {
     method: "PATCH", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ deleteToken: token, title, description, category: item.category || "その他", tags: (item.tags || []).join(","), album: item.album || "" })
+    body: JSON.stringify({ deleteToken: token, title, description, category, tags, album })
   });
   const result = await response.json();
   if (!response.ok) return window.alert(result.error || "編集に失敗しました。");
   item.title = title.trim() || "無題のミーム";
   item.description = description;
+  item.category = category;
+  item.tags = tags.split(",").map(value => value.trim()).filter(Boolean);
+  item.album = album;
   document.querySelector("#viewer-title").textContent = item.title;
   document.querySelector("#viewer-description").textContent = item.description;
   await loadMemes(true);
@@ -283,6 +292,7 @@ function startSlideshow() {
   let index = Math.max(0, visibleMemes.findIndex(item => item.id === currentMeme?.id));
   const button = document.querySelector("#slideshow-button");
   if (button) button.textContent = "スライドショー停止";
+  showMeme(visibleMemes[index]);
   slideTimer = setInterval(() => {
     index = (index + 1) % visibleMemes.length;
     showMeme(visibleMemes[index]);
