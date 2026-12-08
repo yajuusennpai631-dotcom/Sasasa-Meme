@@ -322,6 +322,38 @@ app.post("/api/memes/:id/report", (req, res) => {
   res.status(201).json({ message: "通報を受け付けました。" });
 });
 
+
+app.get("/api/memes/today", (req, res) => {
+  const collection = req.query.collection === "craft" ? "craft" : "sasa";
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE collection = ? AND hidden = 0 ORDER BY id").all(collection);
+  if (!rows.length) return res.json({ item: null });
+  const seed = createHash("sha256").update(collection + ":" + today).digest().readUInt32BE(0);
+  const row = rows[seed % rows.length];
+  res.json({ item: { ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) } });
+});
+
+app.get("/api/memes/:id/related", (req, res) => {
+  const current = db.prepare("SELECT id, collection, category, tags FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
+  if (!current) return res.status(404).json({ error: "投稿が見つかりません。" });
+  const tags = JSON.parse(current.tags || "[]");
+  const firstTag = tags[0] || "";
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE collection = ? AND hidden = 0 AND id != ? AND (category = ? OR tags LIKE ?) ORDER BY created_at DESC LIMIT 6").all(current.collection, current.id, current.category, "%" + JSON.stringify(firstTag).slice(1, -1) + "%");
+  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
+});
+
+app.get("/api/admin/memes", requireAdmin, (req, res) => {
+  const status = req.query.status === "hidden" ? "hidden = 1" : req.query.status === "public" ? "hidden = 0" : "1 = 1";
+  const rows = db.prepare("SELECT id, title, description, filename, media_type, created_at, poster_id, collection, category, tags, hidden FROM memes WHERE " + status + " ORDER BY created_at DESC LIMIT 200").all();
+  res.json({ items: rows.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
+});
+
+app.patch("/api/admin/memes/:id/approve", requireAdmin, (req, res) => {
+  const result = db.prepare("UPDATE memes SET hidden = 0 WHERE id = ?").run(req.params.id);
+  if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
+  res.json({ message: "投稿を公開しました。" });
+});
+
 app.get("/api/admin/reports", requireAdmin, (_req, res) => {
   const reports = db.prepare(`
     SELECT r.id, r.meme_id, r.reason, r.created_at, m.title, m.filename
