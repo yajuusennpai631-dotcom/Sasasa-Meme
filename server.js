@@ -71,6 +71,7 @@ if (!memeColumns.some(column => column.name === "sha256")) {
   db.exec("ALTER TABLE memes ADD COLUMN sha256 TEXT");
 }
 if (!memeColumns.some(column => column.name === "category")) db.exec("ALTER TABLE memes ADD COLUMN category TEXT NOT NULL DEFAULT 'その他'");
+if (!memeColumns.some(column => column.name === "review_required")) db.exec("ALTER TABLE memes ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0");
 if (!memeColumns.some(column => column.name === "tags")) db.exec("ALTER TABLE memes ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
 if (!memeColumns.some(column => column.name === "review_required")) db.exec("ALTER TABLE memes ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0");
 db.exec("CREATE INDEX IF NOT EXISTS idx_memes_sha256_collection ON memes(sha256, collection)");
