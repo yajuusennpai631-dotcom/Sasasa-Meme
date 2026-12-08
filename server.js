@@ -877,7 +877,11 @@ app.delete("/api/collections/:id/items/:memeId", requireDiscord, (req, res) => {
 });
 
 app.get("/api/memes/:id/views", (req, res) => {
-  const count = db.prepare("SELECT COUNT(*) AS count FROM meme_views WHERE meme_id = ?").get(req.params.id).count;
+  const meme = db.prepare("SELECT id FROM memes WHERE id = ? AND hidden = 0 AND deleted_at IS NULL").get(req.params.id);
+  if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
+  const today = new Date().toISOString().slice(0, 10);
+  db.prepare("INSERT OR IGNORE INTO meme_views (meme_id, ip_hash, viewed_on) VALUES (?, ?, ?)").run(meme.id, getIpHash(req), today);
+  const count = db.prepare("SELECT COUNT(*) AS count FROM meme_views WHERE meme_id = ?").get(meme.id).count;
   res.json({ views: count });
 });
 
