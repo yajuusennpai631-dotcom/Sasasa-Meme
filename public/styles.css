@@ -137,3 +137,9 @@ body.view-upload .uploaded-files{grid-column:2}
 .admin-main h2{margin-top:30px}
 .admin-item{overflow-wrap:anywhere}
 @media(max-width:600px){.ranking-heading h2{font-size:21px}.ranking-items{grid-template-columns:1fr}.share-tools{align-items:flex-start}}
+
+.auth-control{display:flex;align-items:center;gap:9px;min-width:0;font-size:10px}
+.discord-login,.auth-logout{padding:8px 11px;border:1px solid #222;border-radius:7px;background:#111;color:#fff;font:inherit;font-weight:700;white-space:nowrap;cursor:pointer}
+.auth-name{max-width:180px;overflow:hidden;color:#444;text-overflow:ellipsis;white-space:nowrap}
+.auth-logout{background:#fff;color:#222}
+@media(max-width:600px){.auth-control{gap:5px}.discord-login,.auth-logout{padding:7px 8px;font-size:9px}.auth-name{max-width:90px}}
