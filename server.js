@@ -400,8 +400,50 @@ app.get("/admin", (_req, res) => {
   res.sendFile(path.resolve("public/admin.html"));
 });
 
-app.get("/meme/:id", (_req, res) => {
-  res.sendFile(path.resolve("public/index.html"));
+function escapeHtml(value) {
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+app.get("/meme/:id", async (req, res, next) => {
+  try {
+    const meme = db.prepare("SELECT id, title, description, filename, media_type, mime_type, collection FROM memes WHERE id = ? AND hidden = 0").get(req.params.id);
+    if (!meme) return res.status(404).send("投稿が見つかりません。");
+
+    const siteUrl = process.env.PUBLIC_URL || "https://sasa-meme.up.railway.app";
+    const pageUrl = new URL("/meme/" + encodeURIComponent(meme.id), siteUrl);
+    if (meme.collection === "craft") pageUrl.searchParams.set("collection", "craft");
+    const mediaUrl = new URL("/uploads/" + encodeURIComponent(meme.filename), siteUrl).href;
+    const collectionName = meme.collection === "craft" ? "ものづくり班ミーム集" : "佐々ミーム集";
+    const title = escapeHtml(meme.title + " | " + collectionName);
+    const description = escapeHtml(meme.description || collectionName + "の投稿です。");
+    const previewImage = meme.media_type === "image" ? mediaUrl : new URL("/682.png", siteUrl).href;
+    const videoTags = meme.media_type === "video"
+      ? '<meta property="og:video" content="' + escapeHtml(mediaUrl) + '">' +
+        '<meta property="og:video:secure_url" content="' + escapeHtml(mediaUrl) + '">' +
+        '<meta property="og:video:type" content="' + escapeHtml(meme.mime_type) + '">'
+      : "";
+    const metadata =
+      '<meta name="description" content="' + description + '">' +
+      '<meta property="og:type" content="' + (meme.media_type === "video" ? "video.other" : "website") + '">' +
+      '<meta property="og:site_name" content="' + collectionName + '">' +
+      '<meta property="og:title" content="' + title + '">' +
+      '<meta property="og:description" content="' + description + '">' +
+      '<meta property="og:url" content="' + escapeHtml(pageUrl.href) + '">' +
+      '<meta property="og:image" content="' + escapeHtml(previewImage) + '">' +
+      '<meta property="og:image:secure_url" content="' + escapeHtml(previewImage) + '">' +
+      '<meta property="og:image:alt" content="' + title + '">' +
+      '<meta name="twitter:card" content="summary_large_image">' +
+      '<meta name="twitter:title" content="' + title + '">' +
+      '<meta name="twitter:description" content="' + description + '">' +
+      '<meta name="twitter:image" content="' + escapeHtml(previewImage) + '">' +
+      videoTags +
+      '<link rel="canonical" href="' + escapeHtml(pageUrl.href) + '">';
+
+    const html = await readFile(path.resolve("public/index.html"), "utf8");
+    res.type("html").send(html.replace("</head>", metadata + "</head>"));
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use((error, _req, res, _next) => {
