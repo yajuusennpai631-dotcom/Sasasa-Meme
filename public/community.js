@@ -1,3 +1,4 @@
+(() => {
 const collectionValue = () => new URLSearchParams(location.search).get("collection") === "craft" ? "craft" : "sasa";
 const request = async (url, options = {}) => {
   const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), ...(options.body ? { "Content-Type": "application/json" } : {}) } });
@@ -33,6 +34,19 @@ async function loadNotifications() {
     notifyButton.textContent = data.unread ? "通知 " + data.unread : "通知";
     notificationList.replaceChildren();
     if (!data.notifications.length) notificationList.append(make("p", "", "通知はありません。"));
+    const followHeading = make("h4", "", "フォロー中のタグ");
+    notificationList.append(followHeading);
+    const follows = await request("/api/follows");
+    for (const follow of follows.follows) {
+      const row = make("div", "notification-row", "#" + follow.tag + " · " + follow.collection);
+      const remove = make("button", "text-button", "解除");
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        await request("/api/follows/" + encodeURIComponent(follow.tag) + "?collection=" + follow.collection, { method: "DELETE" });
+        loadNotifications();
+      });
+      row.append(remove); notificationList.append(row);
+    }
     for (const item of data.notifications) {
       const row = make("button", "notification-row" + (item.read_at ? "" : " unread"), item.message);
       row.type = "button";
@@ -310,3 +324,5 @@ const profileRoute = location.pathname.match(/^\/profile\/(MK-[A-F0-9]{16})$/i);
 if (collectionRoute) renderCollectionPage(collectionRoute[1]);
 if (profileRoute) renderProfilePage(profileRoute[1]);
 
+
+})();
