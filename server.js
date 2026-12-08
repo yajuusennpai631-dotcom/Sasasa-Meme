@@ -338,7 +338,7 @@ app.get("/api/memes/:id", (req, res) => {
     FROM memes WHERE id = ? AND hidden = 0
   `).get(req.params.id);
   if (!row) return res.status(404).json({ error: "投稿が見つかりません。" });
-  res.json({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` });
+  res.json({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), album: row.album || "", url: `/uploads/${encodeURIComponent(row.filename)}` });
 });
 
 app.post("/api/memes", upload.single("media"), async (req, res) => {
@@ -607,6 +607,7 @@ app.get("/embed/:id", (req, res) => {
   const media = meme.media_type === "video"
     ? '<video src="' + mediaUrl + '" controls playsinline style="width:100%;max-height:80vh;object-fit:contain"></video>'
     : '<img src="' + mediaUrl + '" alt="" style="width:100%;height:auto;display:block">';
+  res.removeHeader("X-Frame-Options");
   res.set("Content-Security-Policy", "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors *");
   res.type("html").send('<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escapeHtml(meme.title) + '</title><body style="margin:0;background:#111;color:#fff;font:14px sans-serif">' + media + '<p style="padding:8px 12px">' + escapeHtml(meme.title) + '</p></body></html>');
 });
