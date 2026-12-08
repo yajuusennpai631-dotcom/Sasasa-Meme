@@ -249,11 +249,13 @@ app.get("/api/memes/ranking", (req, res) => {
   const period = ["day", "week", "month"].includes(req.query.period) ? req.query.period : "week";
   const modifier = period === "day" ? "-1 day" : period === "month" ? "-30 days" : "-7 days";
   const rows = db.prepare(`
-    SELECT m.id, m.title, m.description, m.filename, m.media_type, m.mime_type, m.size, m.created_at, m.poster_id, m.category, m.tags,
-      (SELECT COUNT(*) FROM reactions r WHERE r.meme_id = m.id) AS reactions
-    FROM memes m WHERE m.collection = ? AND m.hidden = 0 AND m.created_at >= datetime('now', ?)
+    SELECT m.id, m.title, m.description, m.filename, m.media_type, m.mime_type, m.size, m.created_at, m.poster_id, m.category, m.tags, m.album,
+      COUNT(r.ip_hash) AS reactions
+    FROM memes m LEFT JOIN reactions r ON r.meme_id = m.id AND r.created_at >= datetime('now', ?)
+    WHERE m.collection = ? AND m.hidden = 0
+    GROUP BY m.id
     ORDER BY reactions DESC, m.created_at DESC LIMIT 20
-  `).all(collection, modifier);
+  `).all(modifier, collection);
   res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
 });
 
@@ -536,7 +538,7 @@ app.put("/api/admin/moderation-terms", requireAdmin, (req, res) => {
 });
 
 app.get("/api/admin/memes", requireAdmin, (req, res) => {
-  const status = req.query.status === "hidden" ? "hidden = 1" : req.query.status === "public" ? "hidden = 0" : "1 = 1";
+  const status = req.query.status === "hidden" ? "hidden = 1" : req.query.status === "pending" ? "hidden = 1 AND review_required = 1" : req.query.status === "public" ? "hidden = 0" : "1 = 1";
   const rows = db.prepare("SELECT id, title, description, filename, media_type, created_at, poster_id, collection, category, tags, hidden FROM memes WHERE " + status + " ORDER BY created_at DESC LIMIT 200").all();
   res.json({ items: rows.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
 });
