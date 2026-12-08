@@ -195,7 +195,7 @@ app.get("/api/memes", (req, res) => {
   const order = sort === "oldest" ? "created_at ASC" : sort === "random" ? "RANDOM()" : "created_at DESC";
   const rows = db.prepare(`SELECT id, title, description, filename, media_type, mime_type, size, created_at, poster_id, category, tags FROM memes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values, limit, (page - 1) * limit);
   const total = db.prepare(`SELECT COUNT(*) AS count FROM memes WHERE ${where}`).get(...values).count;
-  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
+  res.json({ items: rows.map(row => ({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), url: `/uploads/${encodeURIComponent(row.filename)}` })), total, page, hasMore: page * limit < total });
 });
 
 app.get("/api/memes/:id", (req, res) => {
@@ -215,8 +215,6 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
   try {
     const title = String(req.body.title || "").trim().slice(0, 80);
     const description = String(req.body.description || "").trim().slice(0, 300);
-    const category = String(req.body.category || "その他").trim().slice(0, 30) || "その他";
-    const tags = [...new Set(String(req.body.tags || "").split(",").map(tag => tag.trim().replace(/^#/, "").slice(0, 30)).filter(Boolean))].slice(0, 10);
     const category = String(req.body.category || "その他").trim().slice(0, 30) || "その他";
     const tags = [...new Set(String(req.body.tags || "").split(",").map(tag => tag.trim().replace(/^#/, "").slice(0, 30)).filter(Boolean))].slice(0, 10);
     const collection = req.body.collection === "craft" ? "craft" : req.body.collection === "sasa" || !req.body.collection ? "sasa" : null;
@@ -397,7 +395,7 @@ app.delete("/api/admin/memes/:id", requireAdmin, async (req, res) => {
   res.json({ message: "投稿を削除しました。" });
 });
 
-app.get("/meme/:id", (_req, res) => {
+app.get("/admin", (_req, res) => {\n  res.sendFile(path.resolve("public/admin.html"));\n});\n\napp.get("/meme/:id", (_req, res) => {
   res.sendFile(path.resolve("public/index.html"));
 });
 
