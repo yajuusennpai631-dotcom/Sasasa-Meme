@@ -112,6 +112,63 @@ db.exec(`
 `);
 db.exec("CREATE INDEX IF NOT EXISTS idx_memes_sha256_collection ON memes(sha256, collection)");
 db.exec("CREATE TABLE IF NOT EXISTS discord_accounts (discord_id TEXT PRIMARY KEY, username TEXT NOT NULL, avatar TEXT, poster_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS discord_sessions (token_hash TEXT PRIMARY KEY, discord_id TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS discord_oauth_states (state_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);");
+const extendedColumns = db.prepare("PRAGMA table_info(memes)").all();
+if (!extendedColumns.some(column => column.name === "deleted_at")) db.exec("ALTER TABLE memes ADD COLUMN deleted_at TEXT");
+if (!extendedColumns.some(column => column.name === "image_hash")) db.exec("ALTER TABLE memes ADD COLUMN image_hash TEXT");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS meme_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meme_id TEXT NOT NULL,
+    discord_id TEXT NOT NULL,
+    parent_id INTEGER,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_meme_comments_meme ON meme_comments(meme_id, created_at);
+  CREATE TABLE IF NOT EXISTS tag_follows (
+    discord_id TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(discord_id, collection, tag)
+  );
+  CREATE TABLE IF NOT EXISTS user_notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient_id TEXT NOT NULL,
+    actor_id TEXT,
+    type TEXT NOT NULL,
+    meme_id TEXT,
+    comment_id INTEGER,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    read_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_notifications_recipient ON user_notifications(recipient_id, read_at, created_at DESC);
+  CREATE TABLE IF NOT EXISTS user_collections (
+    id TEXT PRIMARY KEY,
+    discord_id TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    visibility TEXT NOT NULL DEFAULT 'private',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS user_collection_items (
+    collection_id TEXT NOT NULL,
+    meme_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(collection_id, meme_id)
+  );
+  CREATE TABLE IF NOT EXISTS meme_views (
+    meme_id TEXT NOT NULL,
+    ip_hash TEXT NOT NULL,
+    viewed_on TEXT NOT NULL,
+    PRIMARY KEY(meme_id, ip_hash, viewed_on)
+  );
+`);
+db.exec("CREATE INDEX IF NOT EXISTS idx_memes_image_hash ON memes(collection, image_hash)");
+
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -271,8 +328,8 @@ const upload = multer({
 });
 
 const insertMeme = db.prepare(`
-  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256, category, tags, review_required, album)
-  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256, @category, @tags, @review_required, @album)
+  INSERT INTO memes (id, title, description, filename, media_type, mime_type, size, ip_hash, delete_token_hash, poster_id, collection, sha256, category, tags, review_required, album, image_hash)
+  VALUES (@id, @title, @description, @filename, @media_type, @mime_type, @size, @ip_hash, @delete_token_hash, @poster_id, @collection, @sha256, @category, @tags, @review_required, @album, @image_hash)
 `);
 
 app.get("/api/identity", (req, res) => {
@@ -416,7 +473,10 @@ app.get("/api/memes/:id", (req, res) => {
     FROM memes WHERE id = ? AND hidden = 0
   `).get(req.params.id);
   if (!row) return res.status(404).json({ error: "投稿が見つかりません。" });
-  res.json({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), album: row.album || "", url: `/uploads/${encodeURIComponent(row.filename)}` });
+  const today = new Date().toISOString().slice(0, 10);
+  db.prepare("INSERT OR IGNORE INTO meme_views (meme_id, ip_hash, viewed_on) VALUES (?, ?, ?)").run(row.id, getIpHash(req), today);
+  const views = db.prepare("SELECT COUNT(*) AS count FROM meme_views WHERE meme_id = ?").get(row.id).count;
+  res.json({ ...row, posterId: row.poster_id, tags: JSON.parse(row.tags || "[]"), album: row.album || "", views, url: `/uploads/${encodeURIComponent(row.filename)}` });
 });
 
 app.post("/api/memes", upload.single("media"), async (req, res) => {
@@ -461,6 +521,24 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
     if (recent >= 5) throw new Error("投稿回数の上限に達しました。1時間ほど待ってから投稿してください。");
     const fileBuffer = await readFile(file.path);
     const sha256 = createHash("sha256").update(fileBuffer).digest("hex");
+    let imageHash = null;
+    if (mediaType === "image") {
+      const pixels = await sharp(file.path).resize(9, 8, { fit: "fill" }).greyscale().raw().toBuffer();
+      let bits = 0n;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        if (pixels[y * 9 + x] > pixels[y * 9 + x + 1]) bits |= 1n << BigInt(y * 8 + x);
+      }
+      imageHash = bits.toString(16).padStart(16, "0");
+      const candidates = db.prepare("SELECT image_hash FROM memes WHERE collection = ? AND media_type = 'image' AND hidden = 0 AND deleted_at IS NULL AND image_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1000").all(collection);
+      const targetHash = BigInt("0x" + imageHash);
+      const similar = candidates.some(row => {
+        let value = targetHash ^ BigInt("0x" + row.image_hash);
+        let distance = 0;
+        while (value) { value &= value - 1n; distance++; }
+        return distance <= 5;
+      });
+      if (similar) throw new Error("よく似た画像がすでに投稿されています。別の画像を選択してください。");
+    }
     const duplicate = db.prepare("SELECT id FROM memes WHERE sha256 = ? AND collection = ? AND hidden = 0").get(sha256, collection);
     if (duplicate) throw new Error("同じファイルはすでに投稿されています。");
     const terms = db.prepare("SELECT term FROM moderation_terms").all().map(row => row.term.toLocaleLowerCase());
@@ -499,9 +577,16 @@ app.post("/api/memes", upload.single("media"), async (req, res) => {
       category,
       tags: JSON.stringify(tags),
       review_required: reviewRequired ? 1 : 0,
-      album: String(req.body.album || "").trim().slice(0, 40)
+      album: String(req.body.album || "").trim().slice(0, 40),
+      image_hash: imageHash
     });
     if (reviewRequired) db.prepare("UPDATE memes SET hidden = 1 WHERE id = ?").run(id);
+    if (!reviewRequired && tags.length) {
+      const followers = db.prepare("SELECT DISTINCT discord_id, tag FROM tag_follows WHERE collection = ? AND tag IN (" + tags.map(() => "?").join(",") + ")").all(collection, ...tags);
+      const notify = db.prepare("INSERT INTO user_notifications (recipient_id, actor_id, type, meme_id, message) VALUES (?, ?, 'tag_post', ?, ?)");
+      const actor = db.prepare("SELECT discord_id FROM discord_accounts WHERE poster_id = ?").get(posterId)?.discord_id || null;
+      for (const follower of followers) if (follower.discord_id !== actor) notify.run(follower.discord_id, actor, id, "フォロー中のタグ「" + follower.tag + "」に新しい投稿があります。");
+    }
     return res.status(201).json({ id, deleteToken, posterId, reviewRequired, message: reviewRequired ? "投稿を受け付けました。管理者の確認後に公開されます。" : "投稿しました。" });
   } catch (error) {
     if (finalPath) await unlink(finalPath).catch(() => {});
@@ -616,7 +701,7 @@ app.put("/api/admin/moderation-terms", requireAdmin, (req, res) => {
 });
 
 app.get("/api/admin/memes", requireAdmin, (req, res) => {
-  const status = req.query.status === "hidden" ? "hidden = 1" : req.query.status === "pending" ? "hidden = 1 AND review_required = 1" : req.query.status === "public" ? "hidden = 0" : "1 = 1";
+  const status = req.query.status === "trash" ? "deleted_at IS NOT NULL" : req.query.status === "hidden" ? "hidden = 1 AND deleted_at IS NULL" : req.query.status === "pending" ? "hidden = 1 AND review_required = 1 AND deleted_at IS NULL" : req.query.status === "public" ? "hidden = 0 AND deleted_at IS NULL" : "deleted_at IS NULL";
   const rows = db.prepare("SELECT id, title, description, filename, media_type, created_at, poster_id, collection, category, tags, hidden FROM memes WHERE " + status + " ORDER BY created_at DESC LIMIT 200").all();
   res.json({ items: rows.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
 });
@@ -661,12 +746,171 @@ app.patch("/api/admin/memes/:id/hide", requireAdmin, (req, res) => {
 });
 
 app.delete("/api/admin/memes/:id", requireAdmin, async (req, res) => {
-  const meme = db.prepare("SELECT filename FROM memes WHERE id = ?").get(req.params.id);
+  const result = db.prepare("UPDATE memes SET hidden = 1, deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL").run(req.params.id);
+  if (!result.changes) return res.status(404).json({ error: "投稿が見つかりません。" });
+  db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_trashed", req.params.id, "投稿をゴミ箱へ移動");
+  res.json({ message: "投稿をゴミ箱へ移動しました。" });
+});
+
+
+function requireDiscord(req, res, next) {
+  const account = getAuthenticatedAccount(req);
+  if (!account) return res.status(401).json({ error: "この機能にはDiscordログインが必要です。" });
+  req.account = account;
+  next();
+}
+
+app.get("/api/profile/:posterId", (req, res) => {
+  const posterId = String(req.params.posterId || "").slice(0, 40);
+  const account = db.prepare("SELECT username, avatar FROM discord_accounts WHERE poster_id = ?").get(posterId);
+  const stats = db.prepare("SELECT COUNT(*) AS posts, COALESCE(SUM(size),0) AS bytes FROM memes WHERE poster_id = ? AND hidden = 0 AND deleted_at IS NULL").get(posterId);
+  const posts = db.prepare("SELECT id, title, filename, media_type, created_at, collection, category, tags FROM memes WHERE poster_id = ? AND hidden = 0 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 24").all(posterId);
+  res.json({ posterId, user: account || null, stats, items: posts.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
+});
+
+app.get("/api/memes/:id/comments", (req, res) => {
+  const meme = db.prepare("SELECT id FROM memes WHERE id = ? AND hidden = 0 AND deleted_at IS NULL").get(req.params.id);
   if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
+  const comments = db.prepare("SELECT c.id, c.parent_id, c.body, c.created_at, a.username, a.poster_id FROM meme_comments c JOIN discord_accounts a ON a.discord_id = c.discord_id WHERE c.meme_id = ? AND c.deleted_at IS NULL ORDER BY c.id ASC LIMIT 100").all(meme.id);
+  res.json({ comments });
+});
+
+app.post("/api/memes/:id/comments", requireDiscord, (req, res) => {
+  const meme = db.prepare("SELECT id, poster_id FROM memes WHERE id = ? AND hidden = 0 AND deleted_at IS NULL").get(req.params.id);
+  if (!meme) return res.status(404).json({ error: "投稿が見つかりません。" });
+  const body = String(req.body.body || "").trim().slice(0, 500);
+  if (!body) return res.status(400).json({ error: "コメントを入力してください。" });
+  const recent = db.prepare("SELECT COUNT(*) AS count FROM meme_comments WHERE discord_id = ? AND created_at >= datetime('now', '-5 minutes')").get(req.account.discord_id).count;
+  if (recent >= 5) return res.status(429).json({ error: "コメントが多すぎます。少し待ってください。" });
+  let parentId = req.body.parentId == null ? null : Number(req.body.parentId);
+  if (parentId !== null) {
+    if (!Number.isSafeInteger(parentId) || !db.prepare("SELECT id FROM meme_comments WHERE id = ? AND meme_id = ? AND parent_id IS NULL AND deleted_at IS NULL").get(parentId, meme.id)) return res.status(400).json({ error: "返信先が正しくありません。" });
+  }
+  const result = db.prepare("INSERT INTO meme_comments (meme_id, discord_id, parent_id, body) VALUES (?, ?, ?, ?)").run(meme.id, req.account.discord_id, parentId, body);
+  const owner = db.prepare("SELECT discord_id FROM discord_accounts WHERE poster_id = ?").get(meme.poster_id);
+  if (owner && owner.discord_id !== req.account.discord_id) {
+    db.prepare("INSERT INTO user_notifications (recipient_id, actor_id, type, meme_id, comment_id, message) VALUES (?, ?, 'comment', ?, ?, ?)").run(owner.discord_id, req.account.discord_id, meme.id, result.lastInsertRowid, req.account.username + " があなたの投稿にコメントしました。");
+  }
+  if (parentId !== null) {
+    const parent = db.prepare("SELECT discord_id FROM meme_comments WHERE id = ?").get(parentId);
+    if (parent && parent.discord_id !== req.account.discord_id) db.prepare("INSERT INTO user_notifications (recipient_id, actor_id, type, meme_id, comment_id, message) VALUES (?, ?, 'reply', ?, ?, ?)").run(parent.discord_id, req.account.discord_id, meme.id, result.lastInsertRowid, req.account.username + " がコメントに返信しました。");
+  }
+  res.status(201).json({ id: result.lastInsertRowid, message: "コメントを投稿しました。" });
+});
+
+app.delete("/api/comments/:id", requireDiscord, (req, res) => {
+  const result = db.prepare("UPDATE meme_comments SET deleted_at = CURRENT_TIMESTAMP, body = 'このコメントは削除されました。' WHERE id = ? AND discord_id = ? AND deleted_at IS NULL").run(Number(req.params.id), req.account.discord_id);
+  if (!result.changes) return res.status(404).json({ error: "削除できるコメントが見つかりません。" });
+  res.json({ message: "コメントを削除しました。" });
+});
+
+app.get("/api/follows", requireDiscord, (req, res) => {
+  res.json({ follows: db.prepare("SELECT collection, tag, created_at FROM tag_follows WHERE discord_id = ? ORDER BY created_at DESC").all(req.account.discord_id) });
+});
+app.post("/api/follows", requireDiscord, (req, res) => {
+  const collection = req.body.collection === "craft" ? "craft" : "sasa";
+  const tag = String(req.body.tag || "").trim().replace(/^#/, "").slice(0, 30);
+  if (!tag) return res.status(400).json({ error: "タグを指定してください。" });
+  db.prepare("INSERT OR IGNORE INTO tag_follows (discord_id, collection, tag) VALUES (?, ?, ?)").run(req.account.discord_id, collection, tag);
+  res.status(201).json({ message: "タグをフォローしました。" });
+});
+app.delete("/api/follows/:tag", requireDiscord, (req, res) => {
+  const collection = req.query.collection === "craft" ? "craft" : "sasa";
+  db.prepare("DELETE FROM tag_follows WHERE discord_id = ? AND collection = ? AND tag = ?").run(req.account.discord_id, collection, String(req.params.tag).slice(0, 30));
+  res.json({ message: "フォローを解除しました。" });
+});
+
+app.get("/api/notifications", requireDiscord, (req, res) => {
+  const rows = db.prepare("SELECT id, type, meme_id, comment_id, message, created_at, read_at FROM user_notifications WHERE recipient_id = ? ORDER BY id DESC LIMIT 50").all(req.account.discord_id);
+  res.json({ notifications: rows, unread: rows.filter(row => !row.read_at).length });
+});
+app.post("/api/notifications/read", requireDiscord, (req, res) => {
+  db.prepare("UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE recipient_id = ? AND read_at IS NULL").run(req.account.discord_id);
+  res.json({ message: "通知を既読にしました。" });
+});
+
+app.get("/api/collections", requireDiscord, (req, res) => {
+  const rows = db.prepare("SELECT c.id, c.name, c.description, c.collection, c.visibility, c.created_at, COUNT(i.meme_id) AS item_count FROM user_collections c LEFT JOIN user_collection_items i ON i.collection_id = c.id WHERE c.discord_id = ? GROUP BY c.id ORDER BY c.created_at DESC").all(req.account.discord_id);
+  res.json({ collections: rows });
+});
+app.post("/api/collections", requireDiscord, (req, res) => {
+  const name = String(req.body.name || "").trim().slice(0, 40);
+  const description = String(req.body.description || "").trim().slice(0, 160);
+  const collection = req.body.collection === "craft" ? "craft" : "sasa";
+  const visibility = req.body.visibility === "public" ? "public" : "private";
+  if (!name) return res.status(400).json({ error: "コレクション名を入力してください。" });
+  const id = randomUUID();
+  db.prepare("INSERT INTO user_collections (id, discord_id, collection, name, description, visibility) VALUES (?, ?, ?, ?, ?, ?)").run(id, req.account.discord_id, collection, name, description, visibility);
+  res.status(201).json({ id, message: "コレクションを作成しました。" });
+});
+app.get("/api/collections/:id", (req, res) => {
+  const collection = db.prepare("SELECT id, discord_id, collection, name, description, visibility FROM user_collections WHERE id = ?").get(req.params.id);
+  if (!collection || (collection.visibility !== "public" && getAuthenticatedAccount(req)?.discord_id !== collection.discord_id)) return res.status(404).json({ error: "コレクションが見つかりません。" });
+  const items = db.prepare("SELECT m.id, m.title, m.filename, m.media_type, m.collection AS source_collection FROM user_collection_items i JOIN memes m ON m.id = i.meme_id WHERE i.collection_id = ? AND m.hidden = 0 AND m.deleted_at IS NULL ORDER BY i.created_at DESC").all(collection.id);
+  res.json({ collection, items: items.map(item => ({ ...item, url: "/uploads/" + encodeURIComponent(item.filename) })) });
+});
+app.post("/api/collections/:id/items", requireDiscord, (req, res) => {
+  const collection = db.prepare("SELECT id, discord_id, collection FROM user_collections WHERE id = ? AND discord_id = ?").get(req.params.id, req.account.discord_id);
+  if (!collection) return res.status(404).json({ error: "コレクションが見つかりません。" });
+  const meme = db.prepare("SELECT id FROM memes WHERE id = ? AND collection = ? AND hidden = 0 AND deleted_at IS NULL").get(String(req.body.memeId || ""), collection.collection);
+  if (!meme) return res.status(404).json({ error: "追加できる投稿が見つかりません。" });
+  db.prepare("INSERT OR IGNORE INTO user_collection_items (collection_id, meme_id) VALUES (?, ?)").run(collection.id, meme.id);
+  res.status(201).json({ message: "投稿をコレクションに追加しました。" });
+});
+app.delete("/api/collections/:id/items/:memeId", requireDiscord, (req, res) => {
+  const collection = db.prepare("SELECT id FROM user_collections WHERE id = ? AND discord_id = ?").get(req.params.id, req.account.discord_id);
+  if (!collection) return res.status(404).json({ error: "コレクションが見つかりません。" });
+  db.prepare("DELETE FROM user_collection_items WHERE collection_id = ? AND meme_id = ?").run(collection.id, req.params.memeId);
+  res.json({ message: "投稿を外しました。" });
+});
+
+app.get("/api/memes/:id/views", (req, res) => {
+  const count = db.prepare("SELECT COUNT(*) AS count FROM meme_views WHERE meme_id = ?").get(req.params.id).count;
+  res.json({ views: count });
+});
+
+app.get("/api/admin/stats", requireAdmin, (_req, res) => {
+  const totals = db.prepare("SELECT COUNT(*) AS posts, SUM(CASE WHEN hidden = 0 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS public_posts, SUM(CASE WHEN hidden = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS hidden_posts, SUM(CASE WHEN review_required = 1 AND hidden = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS pending_posts, SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trashed_posts, COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN size ELSE 0 END),0) AS storage_bytes FROM memes").get();
+  const comments = db.prepare("SELECT COUNT(*) AS count FROM meme_comments WHERE deleted_at IS NULL").get().count;
+  const reports = db.prepare("SELECT COUNT(*) AS count FROM reports").get().count;
+  res.json({ ...totals, comments, reports });
+});
+
+app.post("/api/admin/memes/bulk", requireAdmin, (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? [...new Set(req.body.ids.filter(id => typeof id === "string" && /^[a-f0-9-]{20,40}$/i.test(id)))] .slice(0, 100) : [];
+  const action = String(req.body.action || "");
+  if (!ids.length || !["hide", "approve", "trash", "restore"].includes(action)) return res.status(400).json({ error: "一括操作の指定が正しくありません。" });
+  const placeholders = ids.map(() => "?").join(",");
+  const sql = action === "hide" ? "UPDATE memes SET hidden = 1 WHERE id IN (" + placeholders + ") AND deleted_at IS NULL"
+    : action === "approve" ? "UPDATE memes SET hidden = 0, review_required = 0 WHERE id IN (" + placeholders + ") AND deleted_at IS NULL"
+    : action === "trash" ? "UPDATE memes SET hidden = 1, deleted_at = CURRENT_TIMESTAMP WHERE id IN (" + placeholders + ") AND deleted_at IS NULL"
+    : "UPDATE memes SET hidden = 1, deleted_at = NULL WHERE id IN (" + placeholders + ") AND deleted_at IS NOT NULL";
+  const result = db.prepare(sql).run(...ids);
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("bulk_" + action, ids.length + "件を一括処理");
+  res.json({ updated: result.changes });
+});
+
+app.get("/api/admin/trash", requireAdmin, (_req, res) => {
+  const rows = db.prepare("SELECT id, title, filename, media_type, created_at, poster_id, collection FROM memes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 200").all();
+  res.json({ items: rows.map(row => ({ ...row, url: "/uploads/" + encodeURIComponent(row.filename) })) });
+});
+app.patch("/api/admin/trash/:id/restore", requireAdmin, (req, res) => {
+  const result = db.prepare("UPDATE memes SET deleted_at = NULL, hidden = 1 WHERE id = ? AND deleted_at IS NOT NULL").run(req.params.id);
+  if (!result.changes) return res.status(404).json({ error: "ゴミ箱に投稿が見つかりません。" });
+  db.prepare("INSERT INTO audit_logs (action, meme_id, detail) VALUES (?, ?, ?)").run("meme_restored", req.params.id, "ゴミ箱から復元");
+  res.json({ message: "投稿を復元しました。非公開状態で戻しています。" });
+});
+app.delete("/api/admin/trash/:id", requireAdmin, async (req, res) => {
+  const meme = db.prepare("SELECT filename FROM memes WHERE id = ? AND deleted_at IS NOT NULL").get(req.params.id);
+  if (!meme) return res.status(404).json({ error: "ゴミ箱に投稿が見つかりません。" });
   db.prepare("DELETE FROM reports WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM reactions WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM meme_comments WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM user_collection_items WHERE meme_id = ?").run(req.params.id);
+  db.prepare("DELETE FROM meme_views WHERE meme_id = ?").run(req.params.id);
   db.prepare("DELETE FROM memes WHERE id = ?").run(req.params.id);
   await unlink(path.join(UPLOAD_DIR, meme.filename)).catch(() => {});
-  res.json({ message: "投稿を削除しました。" });
+  res.json({ message: "投稿を完全に削除しました。" });
 });
 
 app.get("/admin", (_req, res) => {
