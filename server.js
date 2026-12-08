@@ -394,7 +394,11 @@ app.delete("/api/admin/memes/:id", requireAdmin, async (req, res) => {
   res.json({ message: "投稿を削除しました。" });
 });
 
-app.get("/admin", (_req, res) => {\n  res.sendFile(path.resolve("public/admin.html"));\n});\n\napp.get("/meme/:id", (_req, res) => {
+app.get("/admin", (_req, res) => {
+  res.sendFile(path.resolve("public/admin.html"));
+});
+
+app.get("/meme/:id", (_req, res) => {
   res.sendFile(path.resolve("public/index.html"));
 });
 
