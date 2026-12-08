@@ -27,3 +27,16 @@
 @media(max-width:760px){.gallery.is-masonry{columns:2 150px;column-gap:10px}}
 @media(max-width:390px){.gallery.is-masonry{columns:1}}
 @media(max-width:600px){.community-header-button{padding:7px 8px;font-size:9px}.community-panel{right:-4px}.community-dialog{padding:16px}}
+
+.header-actions{position:relative}
+.admin-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:18px 0}
+.admin-stat{display:grid;gap:6px;padding:15px;border:1px solid #ddd;border-radius:9px;background:#fff}
+.admin-stat strong{font-size:22px}.admin-stat span{color:#666;font-size:10px}
+.admin-bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:15px 0}
+.admin-bulk .text-input{max-width:180px}
+.admin-select{width:18px;height:18px;margin:0 10px 10px 0;accent-color:#222}
+.admin-item{min-width:0}
+.public-collection-page{padding:55px 0;min-height:65vh}
+.public-collection-page h1{font-size:clamp(28px,5vw,44px)}
+.community-profile-post{display:grid;gap:8px;overflow:hidden;background:#fff}
+.community-profile-post img,.community-profile-post video{width:100%;max-height:260px;object-fit:cover;border-radius:6px}
