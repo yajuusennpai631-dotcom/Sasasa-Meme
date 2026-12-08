@@ -263,6 +263,18 @@ function showShareTools(item) {
   card.className = "share-button"; card.textContent = "共有カードを保存";
   card.addEventListener("click", () => downloadShareCard(item));
   target.append(embed, card);
+  const token = getDeleteKeys()[item.id];
+  if (token) {
+    const history = document.createElement("button");
+    history.className = "share-button"; history.textContent = "編集履歴";
+    history.addEventListener("click", async () => {
+      const response = await fetch("/api/memes/" + encodeURIComponent(item.id) + "/history", { headers: { "X-Delete-Token": token } });
+      const data = await response.json();
+      if (!response.ok) return window.alert(data.error || "履歴を取得できませんでした。");
+      window.alert(data.edits.length ? data.edits.map(edit => edit.created_at + "\\n" + edit.title + "\\n" + edit.description).join("\\n\\n---\\n\\n") : "編集履歴はありません。");
+    });
+    target.append(history);
+  }
 }
 
 function startSlideshow() {
