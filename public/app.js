@@ -100,6 +100,8 @@ function renderUploadedFiles(files) {
 function createCard(item) {
   const card = document.createElement("article");
   card.className = "meme-card";
+  card.dataset.category = item.category || "その他";
+  card.dataset.tags = JSON.stringify(item.tags || []);
   card.tabIndex = 0;
   card.setAttribute("role", "button");
   const wrap = document.createElement("div");
