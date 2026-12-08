@@ -4,6 +4,8 @@ import multer from "multer";
 import Database from "better-sqlite3";
 import sharp from "sharp";
 import QRCode from "qrcode";
+import archiver from "archiver";
+import { createWriteStream } from "node:fs";
 import { fileTypeFromFile } from "file-type";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, unlink } from "node:fs/promises";
@@ -496,12 +498,28 @@ app.get("/api/admin/audit-logs", requireAdmin, (_req, res) => {
 });
 
 app.get("/api/admin/backup", requireAdmin, async (_req, res, next) => {
-  const backupPath = path.join(TEMP_DIR, "memes-backup-" + randomUUID() + ".sqlite");
+  const databasePath = path.join(TEMP_DIR, "memes-backup-" + randomUUID() + ".sqlite");
+  const archivePath = path.join(TEMP_DIR, "sasasa-backup-" + randomUUID() + ".zip");
   try {
-    await db.backup(backupPath);
-    res.download(backupPath, "sasasa-meme-backup.sqlite", error => unlink(backupPath).catch(() => {}));
+    await db.backup(databasePath);
+    await new Promise((resolve, reject) => {
+      const output = createWriteStream(archivePath);
+      const archive = archiver("zip", { zlib: { level: 1 } });
+      output.on("close", resolve);
+      output.on("error", reject);
+      archive.on("error", reject);
+      archive.pipe(output);
+      archive.file(databasePath, { name: "memes.sqlite" });
+      archive.directory(UPLOAD_DIR, "uploads");
+      archive.finalize();
+    });
+    res.download(archivePath, "sasasa-meme-backup.zip", () => {
+      unlink(archivePath).catch(() => {});
+      unlink(databasePath).catch(() => {});
+    });
   } catch (error) {
-    await unlink(backupPath).catch(() => {});
+    await unlink(archivePath).catch(() => {});
+    await unlink(databasePath).catch(() => {});
     next(error);
   }
 });
