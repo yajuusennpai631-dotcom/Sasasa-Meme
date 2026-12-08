@@ -111,6 +111,7 @@ db.exec(`
   );
 `);
 db.exec("CREATE INDEX IF NOT EXISTS idx_memes_sha256_collection ON memes(sha256, collection)");
+db.exec("CREATE TABLE IF NOT EXISTS discord_accounts (discord_id TEXT PRIMARY KEY, username TEXT NOT NULL, avatar TEXT, poster_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS discord_sessions (token_hash TEXT PRIMARY KEY, discord_id TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS discord_oauth_states (state_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);");
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -147,19 +148,34 @@ function getIpHash(req) {
   return createHash("sha256").update(IP_HASH_SECRET).update(ip).digest("hex");
 }
 
+function getCookie(req, name) {
+  return (req.headers.cookie || "").split(";").map(value => value.trim()).find(value => value.startsWith(name + "="))?.slice(name.length + 1) || "";
+}
+function setAuthCookie(res, name, value, maxAge) {
+  res.append("Set-Cookie", name + "=" + value + "; Path=/; Max-Age=" + maxAge + "; HttpOnly; SameSite=Lax; Secure");
+}
+function clearAuthCookie(res, name) {
+  res.append("Set-Cookie", name + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
+}
+function getAuthenticatedAccount(req) {
+  const token = getCookie(req, "sasa_session");
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  return db.prepare("SELECT a.discord_id, a.username, a.avatar, a.poster_id FROM discord_sessions s JOIN discord_accounts a ON a.discord_id = s.discord_id WHERE s.token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP")
+    .get(createHash("sha256").update(token).digest("hex")) || null;
+}
 function getPosterIdentity(req, res) {
-  const cookies = (req.headers.cookie || "").split(";").map(value => value.trim());
-  const stored = cookies.find(value => value.startsWith("sasa_poster="))?.slice("sasa_poster=".length) || "";
+  const account = getAuthenticatedAccount(req);
+  if (account) return account.poster_id;
+  const stored = getCookie(req, "sasa_poster");
   const token = /^[a-f0-9]{64}$/.test(stored) ? stored : randomBytes(32).toString("hex");
   if (token !== stored) {
     const secure = req.secure ? "; Secure" : "";
-    res.append("Set-Cookie", `sasa_poster=${token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+    res.append("Set-Cookie", "sasa_poster=" + token + "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" + secure);
   }
-
   const tokenHash = createHash("sha256").update(token).digest("hex");
   let identity = db.prepare("SELECT poster_id FROM poster_identities WHERE token_hash = ?").get(tokenHash);
   if (!identity) {
-    const posterId = `MK-${randomBytes(8).toString("hex").toUpperCase()}`;
+    const posterId = "MK-" + randomBytes(8).toString("hex").toUpperCase();
     db.prepare("INSERT INTO poster_identities (token_hash, poster_id) VALUES (?, ?)").run(tokenHash, posterId);
     identity = { poster_id: posterId };
   }
@@ -172,6 +188,68 @@ function sameToken(a, b) {
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 }
+
+app.get("/auth/discord", (req, res) => {
+  const clientId = process.env.DISCORD_CLIENT_ID, redirectUri = process.env.DISCORD_REDIRECT_URI;
+  if (!clientId || !process.env.DISCORD_CLIENT_SECRET || !redirectUri) return res.status(503).send("Discord認証の設定が完了していません。");
+  const state = randomBytes(32).toString("hex");
+  db.prepare("DELETE FROM discord_oauth_states WHERE created_at < datetime('now', '-10 minutes')").run();
+  db.prepare("INSERT INTO discord_oauth_states (state_hash) VALUES (?)").run(createHash("sha256").update(state).digest("hex"));
+  setAuthCookie(res, "sasa_oauth_state", state, 600);
+  const url = new URL("https://discord.com/oauth2/authorize");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("scope", "identify");
+  url.searchParams.set("state", state);
+  url.searchParams.set("redirect_uri", redirectUri);
+  res.redirect(url.href);
+});
+app.get("/auth/discord/callback", async (req, res) => {
+  const state = String(req.query.state || ""), storedState = getCookie(req, "sasa_oauth_state");
+  clearAuthCookie(res, "sasa_oauth_state");
+  if (req.query.iss !== "https://discord.com" || !state || !storedState || !sameToken(state, storedState)) return res.status(400).send("Discord認証の検証に失敗しました。最初からやり直してください。");
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  const validState = db.prepare("SELECT state_hash FROM discord_oauth_states WHERE state_hash = ? AND created_at >= datetime('now', '-10 minutes')").get(stateHash);
+  db.prepare("DELETE FROM discord_oauth_states WHERE state_hash = ?").run(stateHash);
+  if (!validState) return res.status(400).send("認証の有効期限が切れました。最初からやり直してください。");
+  if (req.query.error || typeof req.query.code !== "string") return res.redirect("/?auth=cancelled");
+  try {
+    const clientId = process.env.DISCORD_CLIENT_ID, clientSecret = process.env.DISCORD_CLIENT_SECRET, redirectUri = process.env.DISCORD_REDIRECT_URI;
+    if (!clientId || !clientSecret || !redirectUri) throw new Error("OAuth config missing");
+    const tokenResponse = await fetch("https://discord.com/api/v10/oauth2/token", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "authorization_code", code: req.query.code, redirect_uri: redirectUri })
+    });
+    const tokenData = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenData.access_token) throw new Error("Token exchange failed");
+    const userResponse = await fetch("https://discord.com/api/v10/users/@me", { headers: { Authorization: "Bearer " + tokenData.access_token } });
+    const user = await userResponse.json();
+    if (!userResponse.ok || !/^[0-9]{17,20}$/.test(user.id || "")) throw new Error("User lookup failed");
+    const existing = db.prepare("SELECT poster_id FROM discord_accounts WHERE discord_id = ?").get(user.id);
+    const posterId = existing ? existing.poster_id : "MK-" + randomBytes(8).toString("hex").toUpperCase();
+    db.prepare("INSERT INTO discord_accounts (discord_id, username, avatar, poster_id) VALUES (?, ?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET username = excluded.username, avatar = excluded.avatar")
+      .run(user.id, String(user.global_name || user.username || "Discordユーザー").slice(0, 80), user.avatar || null, posterId);
+    const sessionToken = randomBytes(32).toString("hex"), sessionHash = createHash("sha256").update(sessionToken).digest("hex");
+    db.prepare("DELETE FROM discord_sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
+    db.prepare("INSERT INTO discord_sessions (token_hash, discord_id, expires_at) VALUES (?, ?, datetime('now', '+30 days'))").run(sessionHash, user.id);
+    setAuthCookie(res, "sasa_session", sessionToken, 2592000);
+    res.redirect("/");
+  } catch {
+    res.status(502).send("Discord認証に失敗しました。時間をおいて再度お試しください。");
+  }
+});
+app.get("/api/auth/me", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const account = getAuthenticatedAccount(req);
+  if (!account) return res.json({ authenticated: false });
+  res.json({ authenticated: true, user: { username: account.username, avatar: account.avatar }, posterId: account.poster_id });
+});
+app.post("/auth/logout", (req, res) => {
+  const token = getCookie(req, "sasa_session");
+  if (token) db.prepare("DELETE FROM discord_sessions WHERE token_hash = ?").run(createHash("sha256").update(token).digest("hex"));
+  clearAuthCookie(res, "sasa_session");
+  res.status(204).end();
+});
 
 function requireAdmin(req, res, next) {
   const token = req.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
