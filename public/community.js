@@ -15,18 +15,21 @@ const make = (tag, className, text) => {
 const authLink = () => location.href = "/auth/discord";
 
 const headerActions = document.querySelector(".header-actions");
+const communityActions = make("div", "community-actions");
 const notifyButton = make("button", "community-header-button", "通知");
 notifyButton.type = "button";
 const collectionButton = make("button", "community-header-button", "マイコレクション");
 collectionButton.type = "button";
-headerActions?.prepend(notifyButton, collectionButton);
+communityActions.append(notifyButton, collectionButton);
+headerActions?.prepend(communityActions);
 
 const notificationPanel = make("section", "community-panel");
 notificationPanel.hidden = true;
+notificationPanel.setAttribute("aria-label", "通知とタグフォロー");
 notificationPanel.append(make("h3", "", "通知"));
 const notificationList = make("div", "community-notifications");
 notificationPanel.append(notificationList);
-headerActions?.append(notificationPanel);
+communityActions.append(notificationPanel);
 
 async function loadNotifications() {
   try {
