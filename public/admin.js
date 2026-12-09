@@ -23,12 +23,13 @@ function makeButton(label, action, danger = false) {
 
 async function refresh() {
   const status = document.querySelector("#admin-status").value;
-  const [m, r, t, logs, banned] = await Promise.all([
+  const [m, r, t, logs, banned, badgeData] = await Promise.all([
     api("/api/admin/memes" + (status ? "?status=" + status : "")),
     api("/api/admin/reports"),
     api("/api/admin/moderation-terms"),
     api("/api/admin/audit-logs"),
-    api("/api/admin/posters/banned")
+    api("/api/admin/posters/banned"),
+    api("/api/admin/badges")
   ]);
   items.replaceChildren();
   for (const item of m.items) {
@@ -82,6 +83,23 @@ async function refresh() {
     bannedTarget.append(row);
   }
 
+  const badgeTarget = document.querySelector("#admin-badges");
+  badgeTarget.replaceChildren();
+  for (const badge of badgeData.badges) {
+    const row = document.createElement("article");
+    row.className = "admin-item";
+    const definition = badgeData.definitions.find(item => item.key === badge.badge_key);
+    const label = definition ? definition.icon + " " + definition.name : badge.badge_key;
+    const text = document.createElement("p");
+    text.textContent = badge.poster_id + " · " + label + " · " + (badge.source === "admin" ? "手動付与" : "自動獲得");
+    row.append(text);
+    if (badge.badge_key === "official" && badge.source === "admin") {
+      row.append(makeButton("運営公認を解除", async () => { await api("/api/admin/badges/" + encodeURIComponent(badge.poster_id), { method: "DELETE" }); await refresh(); }));
+    }
+    badgeTarget.append(row);
+  }
+  if (!badgeData.badges.length) badgeTarget.append(Object.assign(document.createElement("p"), { textContent: "獲得バッジはまだありません。" }));
+
   const logTarget = document.querySelector("#admin-audit-logs");
   logTarget.replaceChildren();
   for (const log of logs.logs) {
@@ -105,6 +123,15 @@ async function connectAdmin() {
   }
 }
 document.querySelector("#admin-refresh").addEventListener("click", () => refresh().catch(error => message.textContent = error.message));
+document.querySelector("#badge-grant").addEventListener("click", async () => {
+  try {
+    const posterId = document.querySelector("#badge-poster-id").value.trim();
+    await api("/api/admin/badges", { method: "POST", body: JSON.stringify({ posterId }) });
+    document.querySelector("#badge-poster-id").value = "";
+    message.textContent = "運営公認バッジを付与しました。";
+    await refresh();
+  } catch (error) { message.textContent = error.message; }
+});
 document.querySelector("#admin-status").addEventListener("change", () => refresh().catch(error => message.textContent = error.message));
 document.querySelector("#save-terms").addEventListener("click", async () => {
   try {
