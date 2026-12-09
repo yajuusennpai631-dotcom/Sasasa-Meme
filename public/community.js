@@ -191,6 +191,18 @@ async function showProfile(posterId) {
     const name = data.user?.username || "匿名投稿者";
     dialog.querySelector("h2").textContent = name;
     list.append(make("p", "", "投稿数：" + data.stats.posts));
+    const badgeSection = make("div", "community-badges");
+    badgeSection.append(make("strong", "", "獲得バッジ"));
+    if (data.badges?.length) {
+      for (const badge of data.badges) {
+        const chip = make("span", "creator-badge", badge.icon + " " + badge.name);
+        chip.title = badge.description;
+        badgeSection.append(chip);
+      }
+    } else {
+      badgeSection.append(make("span", "community-status", "獲得したバッジはありません。"));
+    }
+    list.append(badgeSection);
     for (const item of data.items) {
       const link = make("a", "community-profile-post", item.title);
       link.href = "/meme/" + encodeURIComponent(item.id) + (item.collection === "craft" ? "?collection=craft" : "");
@@ -309,6 +321,14 @@ async function renderProfilePage(posterId) {
     const data = await request("/api/profile/" + encodeURIComponent(posterId));
     section.querySelector("h1").textContent = data.user?.username || "匿名投稿者";
     section.querySelector(".community-status").textContent = posterId + " · 投稿数 " + data.stats.posts;
+    const badges = make("div", "community-badges");
+    for (const badge of data.badges || []) {
+      const chip = make("span", "creator-badge", badge.icon + " " + badge.name);
+      chip.title = badge.description;
+      badges.append(chip);
+    }
+    if (!data.badges?.length) badges.append(make("span", "community-status", "獲得したバッジはありません。"));
+    section.append(badges);
     const grid = make("div", "gallery");
     for (const item of data.items) {
       const link = make("a", "community-profile-post", item.title);
