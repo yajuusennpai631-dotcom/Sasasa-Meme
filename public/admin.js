@@ -1,15 +1,12 @@
-const tokenInput = document.querySelector("#admin-token");
 const message = document.querySelector("#admin-message");
 const content = document.querySelector("#admin-content");
 const items = document.querySelector("#admin-items");
 const reports = document.querySelector("#admin-reports");
-let token = sessionStorage.getItem("sasa-admin-token") || "";
-tokenInput.value = token;
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
-    headers: { ...(options.headers || {}), Authorization: "Bearer " + token, "Content-Type": "application/json" }
+    headers: { ...(options.headers || {}), "Content-Type": "application/json" }
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "処理に失敗しました。");
@@ -94,19 +91,19 @@ async function refresh() {
   }
 }
 
-document.querySelector("#admin-connect").addEventListener("click", async () => {
-  token = tokenInput.value.trim();
+async function connectAdmin() {
   try {
-    await api("/api/admin/reports");
-    sessionStorage.setItem("sasa-admin-token", token);
+    const auth = await api("/api/admin/me");
     content.hidden = false;
-    message.textContent = "認証しました。";
+    message.textContent = auth.username + " として管理者認証しました。";
+    document.querySelector("#admin-login-link").hidden = true;
     await refresh();
   } catch (error) {
-    message.textContent = error.message;
     content.hidden = true;
+    document.querySelector("#admin-login-link").hidden = false;
+    message.textContent = error.message;
   }
-});
+}
 document.querySelector("#admin-refresh").addEventListener("click", () => refresh().catch(error => message.textContent = error.message));
 document.querySelector("#admin-status").addEventListener("change", () => refresh().catch(error => message.textContent = error.message));
 document.querySelector("#save-terms").addEventListener("click", async () => {
@@ -128,4 +125,4 @@ document.querySelector("#admin-backup").addEventListener("click", async () => {
     message.textContent = "バックアップをダウンロードしました。";
   } catch (error) { message.textContent = error.message; }
 });
-if (token) document.querySelector("#admin-connect").click();
+connectAdmin();
