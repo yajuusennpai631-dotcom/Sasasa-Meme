@@ -17,7 +17,7 @@ const DATA_DIR = process.env.DATA_DIR || "/data";
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const TEMP_DIR = path.join(DATA_DIR, "tmp");
 const DB_PATH = path.join(DATA_DIR, "memes.sqlite");
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const ADMIN_DISCORD_ID = process.env.ADMIN_DISCORD_ID || "";
 const IP_HASH_SECRET = process.env.IP_HASH_SECRET || "change-this-before-deploying";
 const IMAGE_LIMIT = 10 * 1024 * 1024;
 const VIDEO_LIMIT = 50 * 1024 * 1024;
@@ -309,12 +309,18 @@ app.post("/auth/logout", (req, res) => {
 });
 
 function requireAdmin(req, res, next) {
-  const token = req.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
-  if (!ADMIN_TOKEN || !sameToken(token, ADMIN_TOKEN)) {
-    return res.status(401).json({ error: "管理者認証に失敗しました。" });
+  const account = getAuthenticatedAccount(req);
+  if (!ADMIN_DISCORD_ID || !account || account.discord_id !== ADMIN_DISCORD_ID) {
+    return res.status(401).json({ error: "管理者権限がありません。管理者Discordアカウントでログインしてください。" });
   }
+  req.adminAccount = account;
   next();
 }
+
+app.get("/api/admin/me", requireAdmin, (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ authenticated: true, username: req.adminAccount.username, discordId: req.adminAccount.discord_id });
+});
 
 const upload = multer({
   storage: multer.diskStorage({
