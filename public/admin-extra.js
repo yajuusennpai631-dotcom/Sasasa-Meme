@@ -1,6 +1,6 @@
-const adminToken = () => sessionStorage.getItem("sasa-admin-token") || "";
+
 async function adminRequest(url, options = {}) {
-  const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), Authorization: "Bearer " + adminToken(), ...(options.body ? { "Content-Type": "application/json" } : {}) } });
+  const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), ...(options.body ? { "Content-Type": "application/json" } : {}) } });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "管理操作に失敗しました。");
   return data;
@@ -72,9 +72,6 @@ new MutationObserver(() => {
 new MutationObserver(records => {
   for (const record of records) for (const node of record.addedNodes) if (node instanceof HTMLElement && node.classList.contains("admin-item")) addSelect(node);
 }).observe(adminItems, { childList: true });
-document.querySelector("#admin-connect").addEventListener("click", () => {
-  setTimeout(() => { if (!adminContent.hidden) refreshAdmin(); }, 300);
-});
 document.querySelector("#admin-refresh").addEventListener("click", () => setTimeout(refreshAdmin, 300));
 
 async function loadComments() {
