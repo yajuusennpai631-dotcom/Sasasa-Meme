@@ -168,6 +168,30 @@ db.exec(`
   );
 `);
 db.exec("CREATE INDEX IF NOT EXISTS idx_memes_image_hash ON memes(collection, image_hash)");
+db.exec("CREATE TABLE IF NOT EXISTS poster_badges (poster_id TEXT NOT NULL, badge_key TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'auto', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (poster_id, badge_key))");
+const POSTER_BADGES = [
+  { key: "first_post", name: "はじめての投稿", description: "初めて投稿したユーザー", icon: "🌱", threshold: 1 },
+  { key: "posts_10", name: "投稿者", description: "投稿数10件を達成", icon: "📚", threshold: 10 },
+  { key: "posts_50", name: "常連投稿者", description: "投稿数50件を達成", icon: "⭐", threshold: 50 },
+  { key: "posts_100", name: "ベテラン投稿者", description: "投稿数100件を達成", icon: "👑", threshold: 100 },
+  { key: "popular_creator", name: "人気クリエイター", description: "公開投稿へのリアクションが合計25件に到達", icon: "💎", threshold: 25 },
+  { key: "official", name: "運営公認", description: "管理人が認定した投稿者", icon: "🛡️", threshold: null }
+];
+function updatePosterBadges(posterId) {
+  const stats = db.prepare("SELECT COUNT(*) AS posts FROM memes WHERE poster_id = ? AND hidden = 0 AND deleted_at IS NULL").get(posterId);
+  const reactions = db.prepare("SELECT COUNT(*) AS total FROM reactions r JOIN memes m ON m.id = r.meme_id WHERE m.poster_id = ? AND m.hidden = 0 AND m.deleted_at IS NULL").get(posterId);
+  const earned = [];
+  if (stats.posts >= 1) earned.push("first_post");
+  if (stats.posts >= 10) earned.push("posts_10");
+  if (stats.posts >= 50) earned.push("posts_50");
+  if (stats.posts >= 100) earned.push("posts_100");
+  if (reactions.total >= 25) earned.push("popular_creator");
+  const insert = db.prepare("INSERT OR IGNORE INTO poster_badges (poster_id, badge_key, source) VALUES (?, ?, 'auto')");
+  for (const key of earned) insert.run(posterId, key);
+  return db.prepare("SELECT badge_key, source, created_at FROM poster_badges WHERE poster_id = ? ORDER BY created_at").all(posterId)
+    .map(row => ({ ...POSTER_BADGES.find(badge => badge.key === row.badge_key), source: row.source, created_at: row.created_at }))
+    .filter(badge => badge.key);
+}
 
 
 app.disable("x-powered-by");
@@ -783,7 +807,8 @@ app.get("/api/profile/:posterId", (req, res) => {
   const account = db.prepare("SELECT username, avatar FROM discord_accounts WHERE poster_id = ?").get(posterId);
   const stats = db.prepare("SELECT COUNT(*) AS posts, COALESCE(SUM(size),0) AS bytes FROM memes WHERE poster_id = ? AND hidden = 0 AND deleted_at IS NULL").get(posterId);
   const posts = db.prepare("SELECT id, title, filename, media_type, created_at, collection, category, tags FROM memes WHERE poster_id = ? AND hidden = 0 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 24").all(posterId);
-  res.json({ posterId, user: account || null, stats, items: posts.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
+  const badges = updatePosterBadges(posterId);
+  res.json({ posterId, user: account || null, stats, badges, items: posts.map(row => ({ ...row, tags: JSON.parse(row.tags || "[]"), url: "/uploads/" + encodeURIComponent(row.filename) })) });
 });
 
 app.get("/api/memes/:id/comments", (req, res) => {
@@ -889,6 +914,26 @@ app.get("/api/memes/:id/views", (req, res) => {
   db.prepare("INSERT OR IGNORE INTO meme_views (meme_id, ip_hash, viewed_on) VALUES (?, ?, ?)").run(meme.id, getIpHash(req), today);
   const count = db.prepare("SELECT COUNT(*) AS count FROM meme_views WHERE meme_id = ?").get(meme.id).count;
   res.json({ views: count });
+});
+
+app.get("/api/admin/badges", requireAdmin, (_req, res) => {
+  const rows = db.prepare("SELECT b.poster_id, b.badge_key, b.source, b.created_at, a.username FROM poster_badges b LEFT JOIN discord_accounts a ON a.poster_id = b.poster_id ORDER BY b.created_at DESC LIMIT 300").all();
+  res.json({ badges: rows, definitions: POSTER_BADGES });
+});
+app.post("/api/admin/badges", requireAdmin, (req, res) => {
+  const posterId = String(req.body.posterId || "").trim().toUpperCase();
+  if (!/^MK-[A-F0-9]{16}$/.test(posterId)) return res.status(400).json({ error: "投稿者IDの形式が正しくありません。" });
+  if (!db.prepare("SELECT 1 FROM memes WHERE poster_id = ?").get(posterId)) return res.status(404).json({ error: "投稿者が見つかりません。" });
+  db.prepare("INSERT OR IGNORE INTO poster_badges (poster_id, badge_key, source) VALUES (?, 'official', 'admin')").run(posterId);
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("badge_granted", posterId + " に運営公認バッジを付与");
+  res.json({ message: "運営公認バッジを付与しました。" });
+});
+app.delete("/api/admin/badges/:posterId", requireAdmin, (req, res) => {
+  const posterId = String(req.params.posterId || "").trim().toUpperCase();
+  const result = db.prepare("DELETE FROM poster_badges WHERE poster_id = ? AND badge_key = 'official' AND source = 'admin'").run(posterId);
+  if (!result.changes) return res.status(404).json({ error: "解除できる運営公認バッジがありません。" });
+  db.prepare("INSERT INTO audit_logs (action, detail) VALUES (?, ?)").run("badge_revoked", posterId + " の運営公認バッジを解除");
+  res.json({ message: "運営公認バッジを解除しました。" });
 });
 
 app.get("/api/admin/comments", requireAdmin, (_req, res) => {
