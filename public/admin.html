@@ -14,6 +14,7 @@
 <div id="admin-stats" class="admin-stats"></div><div class="admin-bulk"><select id="admin-bulk-action" class="text-input"><option value="">一括操作</option><option value="hide">非公開</option><option value="approve">公開</option><option value="trash">ゴミ箱へ</option><option value="restore">復元</option></select><button class="secondary-button" id="admin-bulk-run">選択項目に適用</button><button class="secondary-button" id="admin-trash-refresh">ゴミ箱を更新</button></div><div id="admin-items" class="admin-items"></div><div id="admin-trash-items" class="admin-items"></div>
 <h2>通報一覧</h2><div id="admin-reports"></div><h2>コメント管理</h2><div id="admin-comments"></div>
 <h2>制限中の投稿者</h2><div id="admin-banned-posters"></div>
+<h2>投稿者バッジ管理</h2><p>投稿者IDを入力すると「運営公認」バッジを付与できます。</p><div class="admin-bulk"><input class="text-input" id="badge-poster-id" maxlength="19" placeholder="MK-XXXXXXXXXXXXXXXX"><button class="secondary-button" id="badge-grant">運営公認を付与</button></div><div id="admin-badges"></div>
 <h2>操作履歴</h2><div id="admin-audit-logs"></div>
 <div class="admin-toolbar"><button class="secondary-button" id="admin-backup">データベースをバックアップ</button></div>
 <h2>NGワード設定</h2><p>タイトル・説明に一致した投稿は自動的に非公開となり、管理者の確認対象になります。</p><textarea class="text-input" id="moderation-terms" rows="5" placeholder="1行に1語"></textarea><button class="primary-button" id="save-terms">NGワードを保存</button>
